@@ -952,6 +952,25 @@ function cmpRow(t, score) {
 function cmpList(h, sub, rows) {
   return `<div><h3>${esc(h)}</h3><p class="sub">${esc(sub)}</p>${rows.length ? `<ol class="tlist">${rows.join("")}</ol>` : `<div class="empty">None in this selection.</div>`}</div>`;
 }
+// Whether two people put the titles they've both rated in the same order: Spearman's rank correlation as a
+// percentage (anything below zero shows as 0%). Needs 10 shared titles, and some spread in both sets of scores.
+function tasteMatch(both) {
+  if (both.length < 10) return null;
+  const rank = vals => {
+    const idx = vals.map((v, i) => [v, i]).sort((p, q) => p[0] - q[0]), r = new Array(vals.length);
+    for (let i = 0; i < idx.length;) {
+      let j = i; while (j + 1 < idx.length && idx[j + 1][0] === idx[i][0]) j++;
+      for (let k = i; k <= j; k++) r[idx[k][1]] = (i + j) / 2;
+      i = j + 1;
+    }
+    return r;
+  };
+  const ra = rank(both.map(x => x.a)), rb = rank(both.map(x => x.b)), ma = mean(ra), mb = mean(rb);
+  let sab = 0, saa = 0, sbb = 0;
+  for (let i = 0; i < ra.length; i++) { const da = ra[i] - ma, db = rb[i] - mb; sab += da * db; saa += da * da; sbb += db * db; }
+  return saa && sbb ? Math.max(0, Math.round(sab / Math.sqrt(saa * sbb) * 100)) : null;
+}
+const matchWord = m => m >= 70 ? "Very similar taste" : m >= 50 ? "Similar taste" : m >= 30 ? "Some common ground" : m >= 10 ? "Not much in common" : "Very different taste";
 function renderCompare() {
   const panel = $("#cmpPanel");
   if (!state.cmp) { panel.hidden = true; return; }
@@ -964,11 +983,13 @@ function renderCompare() {
   $("#cmpHead").textContent = `You vs ${name}`;
 
   const pct = (x, n) => n ? Math.round(x / n * 100) + "%" : "–";
-  const close = both.filter(x => Math.abs(x.a - x.b) <= 1).length;
+  const match = tasteMatch(both);
   const gap = both.length ? Math.round(mean(both.map(x => x.a - x.b)) * 10) / 10 : null;
   const tiles = [
+    ["Taste match", match == null ? "–" : match + "%",
+      match != null ? `${matchWord(match)}, from ${fmtInt(both.length)} ${kind} you've both rated`
+      : !both.length ? `You have no ${kind} in common` : both.length < 10 ? `Needs at least 10 ${kind} in common` : "One of you gave them all the same score"],
     ["Rated by both", fmtInt(both.length), theirs.length ? `${pct(both.length, mine.length)} of your ${kind}, ${pct(both.length, theirs.length)} of ${name}'s` : `${name}'s file has no ${kind}`],
-    ["Within a point", pct(close, both.length), both.length ? `of the ${kind} you've both rated` : `You have no ${kind} in common`],
     ["Average gap", gap == null ? "–" : (gap > 0 ? "+" : gap < 0 ? "−" : "±") + Math.abs(gap).toFixed(1),
       gap == null ? "Nothing to compare yet" : gap > 0 ? `you rate higher than ${name}` : gap < 0 ? `${name} rates higher than you` : "you rate about the same"]
   ];
