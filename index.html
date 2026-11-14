@@ -665,44 +665,63 @@ const PAIR_NOUN = [[["Crime", "Drama"], "antihero"], [["Mystery", "Thriller"], "
   [["Biography", "Drama"], "truestory"], [["Drama", "History"], "history"], [["Drama", "War"], "war"], [["Action", "Sci-Fi"], "star"]];
 
 // {items}: "films" / "shows"; {item}: "film" / "show".
+// Each trait's score is 1 at its cut-off and rises as you go past it. Most compare your favourites with the rest of
+// what you rate, so they describe you rather than the famous titles everyone loves. null means "can't tell".
+const yrs = n => `${n} year${n === 1 ? "" : "s"}`;
+const pctW = x => `${Math.round(x * 100)}%`;
+const timesW = r => `${r >= 9.5 ? Math.round(r) : r.toFixed(1).replace(/\.0$/, "")} times`;
+const fracW = r => r <= 0.15 ? "a fraction of" : r <= 0.29 ? "about a quarter of" : r <= 0.4 ? "about a third of" : r <= 0.6 ? "about half" : `${pctW(r)} of`;
 const MODS = [
   { key: "golden", name: "Golden-Age", line: "Bonus points if it's older than your parents.",
-    s: c => c.year != null && c.year <= 1970 ? 1 + (1970 - c.year) / 15 : 0, why: c => `your favourites' median year is ${c.year}` },
+    s: c => c.year == null ? null : 1 + (1970 - c.year) / 15, why: c => `your favourites typically date from ${c.year}` },
   { key: "oldschool", name: "Old-School", line: "They really don't make them like they used to.",
-    s: c => c.year != null && c.year > 1970 && c.year <= 1992 ? 1 + (1992 - c.year) / 12 : 0, why: c => `your favourites' median year is ${c.year}` },
-  { key: "fresh", name: "Cutting-Edge", line: "If it came out this year, you've probably seen it already.",
-    s: c => c.year != null && c.year >= c.now - 6 ? 1 + (c.year - (c.now - 6)) / 4 : 0, why: c => `your favourites' median year is ${c.year}` },
+    s: c => c.year == null || c.yearAll == null ? null : 1 + (c.yearAll - c.year - 12) / 8,
+    why: c => `your favourites are typically ${yrs(c.yearAll - c.year)} older than the rest of your {items}` },
+  { key: "fresh", name: "Cutting-Edge", line: "You're all about what's new, and your favourites prove it.",
+    s: c => c.year == null || c.yearAll == null ? null : 1 + (c.year - c.yearAll - 8) / 6,
+    why: c => `your favourites are typically ${yrs(c.year - c.yearAll)} newer than the rest of your {items}` },
   { key: "underground", name: "Underground", line: "Odds are your friends haven't heard of half your favourites.",
-    s: c => c.votes != null && c.votes <= (c.tv ? 8000 : 30000) ? 1 + Math.log10((c.tv ? 8000 : 30000) / Math.max(c.votes, 1)) : 0,
-    why: c => `your favourites have a median of ${fmtVotes(c.votes)} IMDb votes` },
+    s: c => c.votes == null ? null : 1 + Math.log10((c.tv ? 8000 : 30000) / Math.max(c.votes, 1)),
+    why: c => `your favourites typically have just ${fmtVotes(c.votes)} IMDb votes` },
+  { key: "hidden", name: "Hidden-Gem", line: "You love the ones that slipped under the radar.",
+    s: c => c.votes && c.votesAll ? Math.log2(c.votesAll / c.votes) : null,
+    why: c => `your favourites typically have ${fracW(c.votes / c.votesAll)} the IMDb votes of the rest of your {items}` },
   { key: "popular", name: c => c.tv ? "Water-Cooler" : "Blockbuster",
     line: c => c.tv ? "You're the one asking everyone: have you seen it yet?" : "You love what everyone's talking about, and you're not sorry.",
-    s: c => c.votes != null && c.votes >= (c.tv ? 250000 : 1000000) ? 1 + 2 * Math.log10(c.votes / (c.tv ? 250000 : 1000000)) : 0,
-    why: c => `your favourites have a median of ${fmtVotes(c.votes)} IMDb votes` },
+    s: c => c.votes && c.votesAll && c.votes >= (c.tv ? 250000 : 1000000) ? Math.log2(c.votes / c.votesAll) - 1 : null,
+    why: c => `your favourites typically have ${timesW(c.votes / c.votesAll)} the IMDb votes of the rest of your {items}` },
   { key: "prestige", name: "Top-Shelf", line: "Your favourites read like a greatest-of-all-time list.",
-    s: c => c.imdb != null && c.imdb >= (c.tv ? 8.6 : 8.3) ? 1 + (c.imdb - (c.tv ? 8.6 : 8.3)) / 0.3 : 0,
-    why: c => `your favourites average ${c.imdb.toFixed(1)} on IMDb` },
+    s: c => c.imdb == null ? null : 1 + (c.imdb - (c.tv ? 8.9 : 8.6)) / 0.2, why: c => `your favourites average ${c.imdb.toFixed(1)} on IMDb` },
   { key: "contrarian", name: "Against-the-Grain", line: "You love what the crowd shrugged at.",
-    s: c => c.gap != null && c.gap >= 1.8 ? 1 + (c.gap - 1.8) / 0.6 : 0,
-    why: c => `you rate your favourites ${c.gap.toFixed(1)} points above IMDb` },
+    s: c => c.gap == null ? null : 1 + (c.gap - 1.8) / 0.6, why: c => `you rate your favourites ${c.gap.toFixed(1)} points above IMDb` },
   { key: "epic", name: "Epic-Length", line: "Three hours? Pause for snacks and keep going.",
-    s: c => !c.tv && c.runtime != null && c.runtime >= 150 ? 1 + (c.runtime - 150) / 20 : 0, why: c => `your favourites average ${hm(c.runtime)}` },
+    s: c => c.tv || !c.runtime || !c.runtimeAll || c.runtime < 140 ? null : 1 + (c.runtime - c.runtimeAll - 25) / 15,
+    why: c => `your favourites average ${hm(c.runtime)}, ${Math.round(c.runtime - c.runtimeAll)} minutes longer than the rest` },
   { key: "short", name: "Short-and-Sweet", line: "In and out in 90 minutes, as nature intended.",
-    s: c => !c.tv && c.runtime != null && c.runtime <= 95 ? 1 + (95 - c.runtime) / 10 : 0, why: c => `your favourites average ${hm(c.runtime)}` },
+    s: c => c.tv || !c.runtime || !c.runtimeAll || c.runtime > 105 ? null : 1 + (c.runtimeAll - c.runtime - 12) / 10,
+    why: c => `your favourites average ${hm(c.runtime)}, ${Math.round(c.runtimeAll - c.runtime)} minutes shorter than the rest` },
   { key: "longhaul", name: "Long-Haul", line: "Seven seasons in, you're just getting comfortable.",
-    s: c => c.tv && c.seasons != null && c.seasons >= 6 ? 1 + (c.seasons - 6) / 3 : 0, why: c => `your favourites average ${c.seasons.toFixed(1)} seasons` },
+    s: c => !c.tv || c.seasons == null ? null : 1 + (c.seasons - 6) / 3, why: c => `your favourites average ${c.seasons.toFixed(1)} seasons` },
   { key: "limited", name: "Limited-Series", line: "One perfect season and out.",
-    s: c => c.tv && c.mini >= 0.4 ? 1 + (c.mini - 0.4) / 0.3 : 0, why: c => `${Math.round(c.mini * 100)}% of your favourites are mini-series` },
+    s: c => !c.tv ? null : 1 + (c.mini - 0.4) / 0.3, why: c => `${pctW(c.mini)} of your favourites are mini-series` },
   { key: "auteur", name: "Auteur-Obsessed", line: c => `When ${c.dir.name} makes something, you are first in line.`,
-    s: c => c.dir && c.dir.share >= 0.15 ? 1 + (c.dir.share - 0.15) / 0.1 : 0, why: c => `${c.dir.name} made ${c.dir.n} of your ${c.nL} favourites` },
+    s: c => c.dir ? 1 + (c.dir.share - 0.15) / 0.1 : null, why: c => `${c.dir.name} made ${c.dir.n} of your ${c.nL} favourites` },
   { key: "subtitles", name: "Subtitles-On", line: "Subtitles on, phone down.",
-    s: c => c.foreign != null && c.foreign >= 0.3 ? 1 + (c.foreign - 0.3) / 0.2 : 0, why: c => `${Math.round(c.foreign * 100)}% of your favourites aren't in English` }
+    s: c => c.foreign == null ? null : 1 + (c.foreign - 0.25) / 0.2, why: c => `${pctW(c.foreign)} of your favourites aren't in English` },
+  { key: "generous", name: "Big-Hearted", line: "Generous with the high scores, and why not?",
+    s: c => c.gapAll == null ? null : 1 + (c.gapAll - 0.6) / 0.4, why: c => `you rate ${c.gapAll.toFixed(1)} points above IMDb on average` },
+  { key: "tough", name: "Hard-to-Please", line: "A 9 from you actually means something.",
+    s: c => c.gapAll == null ? null : 1 + (-1.0 - c.gapAll) / 0.4, why: c => `you rate ${(-c.gapAll).toFixed(1)} points below IMDb on average` },
+  { key: "extreme", name: "All-or-Nothing", line: "It's a 10 or it's a 3. There is no 6.",
+    s: c => c.sd == null ? null : 1 + (c.sd - 2.0) / 0.4, why: c => `${pctW(c.hi)} of your ratings are 9 or 10 and ${pctW(c.lo)} are 4 or lower` },
+  { key: "hopper", name: "Genre-Hopping", line: "Crime on Monday, cartoons on Tuesday. If it's good, you're in.",
+    s: c => c.topGenre ? 1 + (0.3 - c.topGenre.share) / 0.08 : null,
+    why: c => `no genre besides Drama is in more than ${pctW(c.topGenre.share)} of your favourites` },
+  { key: "completist", name: "Completionist", line: "You don't stop at the first one. Or the second.",
+    s: c => c.series == null ? null : 1 + (c.series.length - 5) / 2,
+    why: c => `you've rated every film in ${c.series.length} series, including ${c.series.slice(0, 2).join(" and ")}` }
 ];
-const FALLBACK_MODS = [
-  { key: "generous", name: "Big-Hearted", line: "Generous with the high scores, and why not?", s: c => c.avg >= 7.8 ? 1 : 0, why: c => `your average rating is ${c.avg.toFixed(1)}` },
-  { key: "tough", name: "Hard-to-Please", line: "A 9 from you actually means something.", s: c => c.avg <= 6.2 ? 1 : 0, why: c => `your average rating is ${c.avg.toFixed(1)}` },
-  { key: "discerning", name: "Discerning", line: "You know exactly what you like.", s: () => 0.5, why: () => "" }
-];
+const FALLBACK_MOD = { key: "discerning", name: "Discerning", line: "You know exactly what you like.", why: () => "" };
 const median = a => { const s = a.filter(x => x != null).sort((x, y) => x - y); return s.length ? (s.length % 2 ? s[(s.length - 1) / 2] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2) : null; };
 const fmtVotes = v => v >= 1e6 ? (v / 1e6).toFixed(1).replace(/\.0$/, "") + "M" : v >= 1e3 ? Math.round(v / 1e3) + "K" : String(Math.round(v));
 const hm = m => `${Math.floor(m / 60)} h ${String(Math.round(m % 60)).padStart(2, "0")} min`;
@@ -717,7 +736,7 @@ function lovedSet(items) {
   return { list: sorted.filter(t => t.rating >= cut), label: "highest-rated", top: true };
 }
 
-function makePersona(items, mode, tmdbOf) {
+function makePersona(items, mode, tmdbOf, colOf) {
   if (items.length < 5) return null;
   const tv = mode === "tv", { list: L, label, top } = lovedSet(items);
   // Genres that appear more in your favourites than in everything you rate. Smoothed so tiny counts don't win.
@@ -739,36 +758,55 @@ function makePersona(items, mode, tmdbOf) {
   const pick = cands[0] || { noun: "heart", genres: [], n: 0 };
   const noun = NOUNS[pick.noun];
 
-  const crowd = L.filter(t => t.imdb != null);
+  const crowdL = L.filter(t => t.imdb != null), crowdA = items.filter(t => t.imdb != null);
   const langs = L.map(t => tmdbOf(t)?.lg).filter(Boolean);
   const ns = L.map(t => tmdbOf(t)?.ns).filter(Boolean);
+  const ratings = items.map(t => t.rating), avg = mean(ratings);
   const c = {
-    tv, now: new Date().getFullYear(), avg: mean(items.map(t => t.rating)),
-    year: median(L.map(t => t.year)), votes: median(L.map(t => t.votes)),
-    imdb: crowd.length ? mean(crowd.map(t => t.imdb)) : null, gap: crowd.length ? mean(crowd.map(t => t.rating - t.imdb)) : null,
-    runtime: mean(L.map(t => t.runtime).filter(x => x)), seasons: ns.length >= 3 ? mean(ns) : null,
+    tv, now: new Date().getFullYear(), avg, nL: L.length,
+    year: median(L.map(t => t.year)), yearAll: median(items.map(t => t.year)),
+    votes: median(L.map(t => t.votes)), votesAll: median(items.map(t => t.votes)),
+    imdb: crowdL.length ? mean(crowdL.map(t => t.imdb)) : null, gap: crowdL.length ? mean(crowdL.map(t => t.rating - t.imdb)) : null,
+    gapAll: crowdA.length >= 20 ? mean(crowdA.map(t => t.rating - t.imdb)) : null,
+    runtime: mean(L.map(t => t.runtime).filter(x => x)), runtimeAll: mean(items.map(t => t.runtime).filter(x => x)),
+    seasons: ns.length >= 3 ? mean(ns) : null,
     mini: L.filter(t => t.type === "Mini-series").length / L.length,
-    foreign: langs.length >= Math.min(5, L.length) ? langs.filter(l => l !== "en").length / langs.length : null
+    foreign: langs.length >= Math.min(5, L.length) ? langs.filter(l => l !== "en").length / langs.length : null,
+    sd: items.length >= 20 ? Math.sqrt(mean(ratings.map(r => (r - avg) ** 2))) : null,
+    hi: ratings.filter(r => r >= 9).length / ratings.length, lo: ratings.filter(r => r <= 4).length / ratings.length
   };
   if (c.year != null) c.year = Math.round(c.year);
+  if (c.yearAll != null) c.yearAll = Math.round(c.yearAll);
   const dirs = tv ? [] : groupBy(L, t => t.directors).sort((a, b) => b.n - a.n);
-  c.nL = L.length; c.dir = dirs[0] && dirs[0].n >= 3 ? { name: dirs[0].name, n: dirs[0].n, share: dirs[0].n / L.length } : null;
+  c.dir = dirs[0] && dirs[0].n >= 3 ? { name: dirs[0].name, n: dirs[0].n, share: dirs[0].n / L.length } : null;
+  // How spread out your favourites are across genres (Drama aside, since nearly everything has it).
+  const gc = [...genreCount].filter(([g]) => g !== "Drama").sort((a, b) => b[1] - a[1]);
+  c.topGenre = L.length >= 8 && gc.length ? { name: gc[0][0], share: gc[0][1] / L.length } : null;
+  // Film series (as TMDB groups them, 4+ released entries) where you've rated every entry.
+  c.series = null;
+  if (!tv && colOf) {
+    const byCol = new Map();
+    for (const t of items) { const id = tmdbOf(t)?.col?.[0]; if (id != null) byCol.set(String(id), (byCol.get(String(id)) || 0) + 1); }
+    if (byCol.size) c.series = [...byCol].map(([id, n]) => ({ n, info: colOf(id) })).filter(x => x.info && x.info.total >= 4 && x.n >= x.info.total)
+      .sort((a, b) => b.info.total - a.info.total).map(x => x.info.name.replace(/ Collection$/, ""));
+  }
   const val = (x, c) => typeof x === "function" ? x(c) : x;
-  const mods = MODS.map(m => ({ m, s: m.s(c) })).filter(x => x.s > 0).sort((a, b) => b.s - a.s);
-  const mod = mods[0]?.m || FALLBACK_MODS.find(m => m.s(c) > 0);
+  const mods = MODS.map(m => ({ m, s: m.s(c) })).filter(x => x.s != null && Number.isFinite(x.s)).sort((a, b) => b.s - a.s);
+  // The strongest trait wins. If none clears its cut-off, the closest one still names you, unless it is well short (below 0.5).
+  const mod = mods[0] && mods[0].s >= 0.5 ? mods[0].m : FALLBACK_MOD;
   const items_ = tv ? "shows" : "films", item_ = tv ? "show" : "film";
   const fill = s => s.replace("{items}", items_).replace("{item}", item_);
   const genreWhy = pick.genres.length ? `${pick.genres.join(" and ")} ${pick.genres.length > 1 ? "together " : ""}in ${pick.n} of your ${L.length} favourite ${items_}` : "";
   return {
     name: `The ${val(mod.name, c)} ${noun.name}`, line: fill(noun.line) + " " + fill(val(mod.line, c)),
-    why: [genreWhy, mod.why(c)].filter(Boolean), pal: PALETTES[noun.pal], loved: L, lovedLabel: label, top,
-    debug: { cands: cands.slice(0, 4).map(x => x.noun + ":" + x.genres.join("+") + " " + x.score.toFixed(2)), mods: mods.map(x => x.m.key + " " + x.s.toFixed(2)), c }
+    why: [genreWhy, fill(mod.why(c))].filter(Boolean), pal: PALETTES[noun.pal], loved: L, lovedLabel: label, top,
+    debug: { cands: cands.slice(0, 4).map(x => x.noun + ":" + x.genres.join("+") + " " + x.score.toFixed(2)), mods: mods.slice(0, 5).map(x => x.m.key + " " + x.s.toFixed(2)), c }
   };
 }
 const SITE_URL = "https://m-arp.github.io/reel-report/";
 function renderPersona() {
   const el = $("#persona"), mode = state.filter;
-  const p = state.persona = makePersona(modeItems(mode), mode, tm);
+  const p = state.persona = makePersona(modeItems(mode), mode, tm, id => state.tmdb.cols[id]);
   if (!p) { el.hidden = true; el.innerHTML = ""; return; }
   el.hidden = false;
   for (const [k, v] of [["--p1", p.pal.bg[0]], ["--p2", p.pal.bg[1]], ["--pink", p.pal.ink], ["--pacc", p.pal.accent]]) el.style.setProperty(k, v);
