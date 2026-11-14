@@ -181,6 +181,10 @@ input[type=number] { width: 4.2em; }
 .tlist .t { font-weight: 500; overflow-wrap: anywhere; }
 .tlist .meta { display: block; font-size: 13px; color: var(--muted); }
 
+/* Compare */
+.cmp-tiles { margin-bottom: 28px; }
+.controls input[type=text] { width: 9em; }
+
 /* TMDB */
 .tmdb { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 20px 22px; display: grid; gap: 12px; }
 .tmdb h2 { font-size: 1.25rem; }
@@ -214,7 +218,9 @@ footer p { margin: 0 0 6px; max-width: 80ch; }
         <div class="row">
           <button class="btn" id="pick" type="button">Choose file</button>
           <button class="btn ghost" id="useExample" type="button">Show example data</button>
+          <button class="btn ghost" id="pickCmp" type="button">Compare with a friend's file</button>
           <input type="file" id="file" accept=".csv,text/csv" hidden>
+          <input type="file" id="file2" accept=".csv,text/csv" hidden>
         </div>
         <p class="err" id="fileErr" hidden></p>
       </div>
@@ -253,6 +259,13 @@ footer p { margin: 0 0 6px; max-width: 80ch; }
   <section class="panel">
     <div class="phead"><div><h2>Likes and dislikes</h2><p class="sub">Your favourites, your least favourites, and where you part ways with the IMDb crowd. Crowd comparisons only use titles with at least 1,000 votes.</p></div></div>
     <div class="lists" id="lists"></div>
+  </section>
+
+  <section class="panel" id="cmpPanel" hidden>
+    <div class="phead"><div><h2 id="cmpHead">You vs Friend</h2><p class="sub">Comparing your ratings with <span id="cmpFile"></span>. Titles are matched by IMDb ID, and the Films and TV switch applies here too.</p></div>
+      <div class="controls"><label for="cmpName">Their name <input type="text" id="cmpName" placeholder="Friend" maxlength="24" autocomplete="off"></label><button class="btn ghost" type="button" id="cmpOff">Stop comparing</button></div></div>
+    <div class="tiles cmp-tiles" id="cmpTiles"></div>
+    <div class="lists" id="cmpLists"></div>
   </section>
 
   <div id="slot-top"></div>
@@ -907,12 +920,85 @@ function titleLists(lists) {
       <span class="scores">you <b>${t.rating}</b> · IMDb ${t.imdb == null ? "–" : t.imdb.toFixed(1)} ${t.imdb == null ? "" : chip(t.rating - t.imdb)}</span></li>`).join("")}</ol>` : `<div class="empty">None in this selection.</div>`}</div>`).join("");
 }
 
+/* ---------- Compare with another file ---------- */
+// A second IMDb export, matched to yours by IMDb ID. Only the comparison section uses it.
+const cmpName = () => (state.cmp?.name || "").trim() || "Friend";
+function cmpLoad(text, fileName) {
+  const all = toTitles(parseCSV(text));
+  state.cmp = { all, fileName, name: state.cmp?.name || "" };
+  $("#cmpFile").textContent = `${fileName} (${all.length.toLocaleString("en-US")} titles)`;
+  renderCompare();
+}
+function readCmpFile(file) {
+  const err = $("#fileErr"); err.hidden = true;
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    try { cmpLoad(String(reader.result), file.name); $("#cmpPanel").scrollIntoView({ behavior: "smooth", block: "start" }); }
+    catch (e) { err.textContent = e.message; err.hidden = false; }
+  };
+  reader.onerror = () => { err.textContent = "The file couldn't be read. Try choosing it again."; err.hidden = false; };
+  reader.readAsText(file);
+}
+const gapChip = d => `<span class="chip ${d > 0 ? "up" : d < 0 ? "down" : ""}">${d > 0 ? "+" : d < 0 ? "−" : "±"}${Math.abs(d)}</span>`;
+function cmpRow(t, score) {
+  return `<li><span><a class="t" href="${esc(t.url)}" target="_blank" rel="noopener">${esc(t.title)}</a><span class="meta">${[t.year, (t.genres || []).slice(0, 3).join(", ") || t.type].filter(Boolean).map(esc).join(" · ")}</span></span>
+      <span class="scores">${score}</span></li>`;
+}
+function cmpList(h, sub, rows) {
+  return `<div><h3>${esc(h)}</h3><p class="sub">${esc(sub)}</p>${rows.length ? `<ol class="tlist">${rows.join("")}</ol>` : `<div class="empty">None in this selection.</div>`}</div>`;
+}
+function renderCompare() {
+  const panel = $("#cmpPanel");
+  if (!state.cmp) { panel.hidden = true; return; }
+  panel.hidden = false;
+  const tv = state.filter === "tv", types = tv ? TV_TYPES : FILM_TYPES, kind = tv ? "shows" : "films";
+  const name = cmpName(), mine = visible(), theirs = state.cmp.all.filter(t => types.has(t.type));
+  const theirById = new Map(theirs.map(t => [t.id, t])), mineIds = new Set(mine.map(t => t.id));
+  const both = mine.filter(t => theirById.has(t.id)).map(t => ({ t, a: t.rating, b: theirById.get(t.id).rating }));
+  const onlyMine = mine.filter(t => !theirById.has(t.id)), onlyTheirs = theirs.filter(t => !mineIds.has(t.id));
+  $("#cmpHead").textContent = `You vs ${name}`;
+
+  const pct = (x, n) => n ? Math.round(x / n * 100) + "%" : "–";
+  const close = both.filter(x => Math.abs(x.a - x.b) <= 1).length;
+  const gap = both.length ? Math.round(mean(both.map(x => x.a - x.b)) * 10) / 10 : null;
+  const tiles = [
+    ["Rated by both", fmtInt(both.length), theirs.length ? `${pct(both.length, mine.length)} of your ${kind}, ${pct(both.length, theirs.length)} of ${name}'s` : `${name}'s file has no ${kind}`],
+    ["Within a point", pct(close, both.length), both.length ? `of the ${kind} you've both rated` : `You have no ${kind} in common`],
+    ["Average gap", gap == null ? "–" : (gap > 0 ? "+" : gap < 0 ? "−" : "±") + Math.abs(gap).toFixed(1),
+      gap == null ? "Nothing to compare yet" : gap > 0 ? `you rate higher than ${name}` : gap < 0 ? `${name} rates higher than you` : "you rate about the same"]
+  ];
+  $("#cmpTiles").innerHTML = tiles.map(([k, v, d]) => `<div class="tile"><span class="k">${esc(k)}</span><span class="v">${esc(v)}</span><span class="d">${esc(d)}</span></div>`).join("");
+
+  const pair = x => `you <b>${x.a}</b> · ${esc(name)} <b>${x.b}</b> ${gapChip(x.a - x.b)}`;
+  const crowd = (p, q) => (q.t.imdb ?? 0) - (p.t.imdb ?? 0);
+  const desc = (a, b) => b.rating - a.rating || (b.imdb ?? 0) - (a.imdb ?? 0);
+  const solo = (who, t) => `${who} <b>${t.rating}</b> · IMDb ${t.imdb == null ? "–" : t.imdb.toFixed(1)}`;
+  const top = (list, sort) => [...list].sort(sort).slice(0, 10);
+  const lists = [
+    ["You liked more", `${kind[0].toUpperCase() + kind.slice(1)} you've both rated, where your score beats ${name}'s by the most.`,
+      top(both.filter(x => x.a > x.b), (p, q) => (q.a - q.b) - (p.a - p.b) || crowd(p, q)).map(x => cmpRow(x.t, pair(x)))],
+    [`${name} liked more`, `${kind[0].toUpperCase() + kind.slice(1)} you've both rated, where ${name}'s score beats yours by the most.`,
+      top(both.filter(x => x.b > x.a), (p, q) => (q.b - q.a) - (p.b - p.a) || crowd(p, q)).map(x => cmpRow(x.t, pair(x)))],
+    ["You both loved", "8 or higher from both of you, best combined score first.",
+      top(both.filter(x => x.a >= 8 && x.b >= 8), (p, q) => (q.a + q.b) - (p.a + p.b) || crowd(p, q)).map(x => cmpRow(x.t, pair(x)))],
+    ["You both disliked", "6 or lower from both of you, worst combined score first.",
+      top(both.filter(x => x.a <= 6 && x.b <= 6), (p, q) => (p.a + p.b) - (q.a + q.b) || crowd(q, p)).map(x => cmpRow(x.t, pair(x)))],
+    ["Only you've rated", `Your highest-rated ${kind} that aren't in ${name}'s file. Worth recommending to them.`,
+      top(onlyMine, desc).map(t => cmpRow(t, solo("you", t)))],
+    [`Only ${name} has rated`, `${name}'s highest-rated ${kind} that aren't in your file. Worth adding to your list.`,
+      top(onlyTheirs, desc).map(t => cmpRow(t, solo(esc(name), t)))]
+  ];
+  $("#cmpLists").innerHTML = lists.map(([h, s, r]) => cmpList(h, s, r)).join("");
+}
+
 /* ---------- Render all ---------- */
 function render() {
   const items = visible();
   if (!items.length) {
     $("#tiles").innerHTML = `<div class="tile"><span class="d">This file has no ${state.filter === "tv" ? "TV" : "films"} in it.</span></div>`;
     $("#persona").hidden = true; $("#lists").innerHTML = ""; $("#slot-top").innerHTML = ""; $("#slot-bottom").innerHTML = ""; $("#recs").innerHTML = "";
+    renderCompare();
     return;
   }
   if (!$("#sec-genres")) buildLayout();
@@ -921,6 +1007,7 @@ function render() {
   renderLists(items);
   for (const k of shownGroups()) renderGroup(k, items);
   renderRecs();
+  renderCompare();
 }
 function setMode(mode) {
   state.filter = mode;
@@ -969,6 +1056,10 @@ function readFile(file) {
 $("#pick").addEventListener("click", () => $("#file").click());
 $("#file").addEventListener("change", e => { readFile(e.target.files[0]); e.target.value = ""; });
 $("#useExample").addEventListener("click", () => { $("#fileErr").hidden = true; load(sampleCSV(), "example"); });
+$("#pickCmp").addEventListener("click", () => $("#file2").click());
+$("#file2").addEventListener("change", e => { readCmpFile(e.target.files[0]); e.target.value = ""; });
+$("#cmpName").addEventListener("input", e => { if (state.cmp) { state.cmp.name = e.target.value; renderCompare(); } });
+$("#cmpOff").addEventListener("click", () => { state.cmp = null; $("#cmpName").value = ""; renderCompare(); });
 const dz = $("#drop");
 ["dragenter", "dragover"].forEach(ev => document.addEventListener(ev, e => { e.preventDefault(); dz.classList.add("over"); }));
 ["dragleave", "drop"].forEach(ev => document.addEventListener(ev, e => { e.preventDefault(); if (ev === "drop" || !e.relatedTarget) dz.classList.remove("over"); }));
