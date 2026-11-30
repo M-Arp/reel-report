@@ -702,7 +702,7 @@ const MODS = [
     s: c => c.topGenre ? 1 + (0.3 - c.topGenre.share) / 0.08 : null,
     why: c => `no genre besides Drama is in more than ${pctW(c.topGenre.share)} of your favourites` },
   { key: "completist", name: "Completionist", line: "You don't stop at the first one. Or the second.",
-    s: c => c.series == null ? null : 1 + (c.series.length - 5) / 2,
+    s: c => c.series == null ? null : 1 + (c.series.length - 7) / 2,
     why: c => `you've rated every film in ${c.series.length} series, including ${c.series.slice(0, 2).join(" and ")}` }
 ];
 // When no trait stands out: Well-Curated if you rarely rate anything low, otherwise Discerning.
