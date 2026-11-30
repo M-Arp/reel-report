@@ -1014,7 +1014,20 @@ function renderCompare() {
   $("#cmpLists").innerHTML = lists.map(([h, s, r]) => cmpList(h, s, r)).join("");
 }
 
-// A 1080 x 1920 image of the comparison: taste match, both personas, the biggest disagreement and three numbers.
+// The genre two people's scores differ on most: 10+ shared titles, at least a quarter point apart, and at least that far
+// beyond their usual gap (or the other way round), so someone who rates everything higher doesn't split on every genre.
+// Null if there isn't one.
+function genreSplit(both) {
+  if (!both.length) return null;
+  const usual = mean(both.map(x => x.a - x.b)), by = new Map();
+  for (const x of both) for (const g of new Set(x.t.genres)) { if (!by.has(g)) by.set(g, []); by.get(g).push(x); }
+  return [...by].filter(([, l]) => l.length >= 10)
+    .map(([genre, l]) => ({ genre, n: l.length, a: mean(l.map(x => x.a)), b: mean(l.map(x => x.b)) }))
+    .map(g => ({ ...g, extra: Math.abs(g.a - g.b - usual) }))
+    .filter(g => Math.abs(g.a - g.b) >= 0.25 && g.extra >= 0.25 && ((g.a - g.b) * usual <= 0 || Math.abs(g.a - g.b) > Math.abs(usual)))
+    .sort((p, q) => q.extra - p.extra || q.n - p.n)[0] || null;
+}
+// A 1080 x 1920 image of the comparison: taste match, both personas and four tiles.
 const cmpMe = () => (state.cmp?.me || "").trim() || "Me";
 async function drawCompareCard() {
   const { mode, kind, both, match, gap, friends } = state.cmpNow, tv = mode === "tv";
@@ -1064,25 +1077,25 @@ async function drawCompareCard() {
     n.lines.forEach((l, j) => ctx.fillText(l, X + 44, y + 64 + (n.lines.length === 1 ? 110 : 82) + j * (n.size + 6)));
   });
 
-  // Four tiles in the persona card's style. A title is named as the biggest gap only when no other title ties with it.
-  const widest = Math.max(...both.map(x => Math.abs(x.a - x.b))), apart = both.filter(x => Math.abs(x.a - x.b) === widest);
+  // Four tiles in the persona card's style. Without a genre to split on, the last one is how often the scores are identical.
+  const split = genreSplit(both), same = both.filter(x => x.a === x.b).length;
   const unit = n => `${fmtInt(n)} ${n === 1 ? kind.slice(0, -1) : kind}`, nines = both.filter(x => x.a >= 9 && x.b >= 9).length;
   const cells = [
     ["IN COMMON", unit(both.length), friends.length ? `${Math.round(both.length / friends.length * 100)}% of ${firstName(friend)}'s list` : ""],
     ["BOTH RATED 9 OR 10", unit(nines), nines ? "our shared favourites" : "no shared favourites yet"],
     ["HIGHER RATER", gap === 0 ? "Tied" : firstName(gap > 0 ? me : friend), gap === 0 ? "the same average" : `by ${Math.abs(gap).toFixed(1)} on average`],
-    ["BIGGEST GAP", widest ? `${widest} point${widest === 1 ? "" : "s"}` : "None",
-      !widest ? "the same score on everything" : apart.length > 1 ? `on ${unit(apart.length)}` : apart[0].t.title, widest && apart.length === 1 ? ` (${apart[0].a} vs ${apart[0].b})` : ""]
+    split ? ["WHERE WE SPLIT", split.genre, "", "", [me, split.a, friend, split.b]] : ["SAME SCORE", Math.round(same / both.length * 100) + "%", `on ${unit(same)}`]
   ];
   const gapX = 40, colW = (CW - gapX) / 2, rowH = 214;
-  cells.forEach(([k, v, d, tail = ""], i) => {
+  cells.forEach(([k, v, d, tail = "", vs2], i) => {
     const cx = X + (i % 2) * (colW + gapX), cy = 1352 + Math.floor(i / 2) * rowH;
     ctx.fillStyle = INK; ctx.globalAlpha = 0.35; ctx.fillRect(cx, cy, colW, 3); ctx.globalAlpha = 0.85;
     ctx.font = `600 27px ${BODY}`; spaced(3); ctx.fillText(clip(ctx, k, colW), cx, cy + 46); spaced(0); ctx.globalAlpha = 1;
     let vs = 80; ctx.fillStyle = GOLD;
     do { ctx.font = `700 ${vs}px ${DISPLAY}`; vs -= 2; } while (vs > 42 && ctx.measureText(v).width > colW);
     ctx.fillText(clip(ctx, v, colW), cx, cy + 128);
-    ctx.font = `500 29px ${BODY}`; ctx.fillStyle = INK; ctx.globalAlpha = 0.9; ctx.fillText(clip(ctx, d, colW - ctx.measureText(tail).width) + tail, cx, cy + 174); ctx.globalAlpha = 1;
+    ctx.font = `500 29px ${BODY}`; ctx.fillStyle = INK; ctx.globalAlpha = 0.9; if (vs2) d = `${clip(ctx, firstName(vs2[0]), 150)} ${vs2[1].toFixed(1)}  ·  ${clip(ctx, firstName(vs2[2]), 150)} ${vs2[3].toFixed(1)}`;
+    ctx.fillText(clip(ctx, d, colW - ctx.measureText(tail).width) + tail, cx, cy + 174); ctx.globalAlpha = 1;
   });
   ctx.font = `500 30px ${BODY}`; ctx.fillStyle = INK; ctx.globalAlpha = 0.75; ctx.fillText("Compare yours at m-arp.github.io/reel-report", X, H - 90); ctx.globalAlpha = 1;
   return new Promise(r => cv.toBlob(r, "image/png"));
