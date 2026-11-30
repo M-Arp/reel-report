@@ -586,7 +586,7 @@ const PAIR_NOUN = [[["Crime", "Drama"], "antihero"], [["Mystery", "Thriller"], "
   [["Biography", "Drama"], "truestory"], [["Drama", "History"], "history"], [["Drama", "War"], "war"], [["Action", "Sci-Fi"], "star"]];
 
 // {items}: "films" / "shows"; {item}: "film" / "show".
-// Each trait's score is 1 at its cut-off and rises as you go past it. Most compare your favourites with the rest of
+// Each trait's score is 1 at its cut-off and rises as you go past it. Most compare your favourites with all of
 // what you rate, so they describe you rather than the famous titles everyone loves. null means "can't tell".
 const yrs = n => `${n} year${n === 1 ? "" : "s"}`;
 const pctW = x => `${Math.round(x * 100)}%`;
@@ -597,30 +597,30 @@ const MODS = [
     s: c => c.year == null ? null : 1 + (1970 - c.year) / 15, why: c => `your favourites typically date from ${c.year}` },
   { key: "oldschool", name: "Old-School", line: "They really don't make them like they used to.",
     s: c => c.year == null || c.yearAll == null ? null : 1 + (c.yearAll - c.year - 12) / 8,
-    why: c => `your favourites are typically ${yrs(c.yearAll - c.year)} older than the rest of your {items}` },
+    why: c => `your favourites are typically ${yrs(c.yearAll - c.year)} older than your usual {item}` },
   { key: "fresh", name: "Cutting-Edge", line: "You're all about what's new, and your favourites prove it.",
     s: c => c.year == null || c.yearAll == null ? null : 1 + (c.year - c.yearAll - 8) / 6,
-    why: c => `your favourites are typically ${yrs(c.year - c.yearAll)} newer than the rest of your {items}` },
+    why: c => `your favourites are typically ${yrs(c.year - c.yearAll)} newer than your usual {item}` },
   { key: "underground", name: "Underground", line: "Odds are your friends haven't heard of half your favourites.",
     s: c => c.votes == null ? null : 1 + Math.log10((c.tv ? 8000 : 30000) / Math.max(c.votes, 1)),
     why: c => `your favourites typically have just ${fmtVotes(c.votes)} IMDb votes` },
   { key: "hidden", name: "Hidden-Gem", line: "You love the ones that slipped under the radar.",
     s: c => c.votes && c.votesAll ? Math.log2(c.votesAll / c.votes) : null,
-    why: c => `your favourites typically have ${fracW(c.votes / c.votesAll)} the IMDb votes of the rest of your {items}` },
+    why: c => `your favourites typically have ${fracW(c.votes / c.votesAll)} the IMDb votes of your usual {item}` },
   { key: "popular", name: c => c.tv ? "Water-Cooler" : "Blockbuster",
     line: c => c.tv ? "You're the one asking everyone: have you seen it yet?" : "You love what everyone's talking about, and you're not sorry.",
     s: c => c.votes && c.votesAll && c.votes >= (c.tv ? 250000 : 1000000) ? Math.log2(c.votes / c.votesAll) - 1 : null,
-    why: c => `your favourites typically have ${timesW(c.votes / c.votesAll)} the IMDb votes of the rest of your {items}` },
+    why: c => `your favourites typically have ${timesW(c.votes / c.votesAll)} the IMDb votes of your usual {item}` },
   { key: "prestige", name: "Top-Shelf", line: "Your favourites read like a greatest-of-all-time list.",
     s: c => c.imdb == null ? null : 1 + (c.imdb - (c.tv ? 8.9 : 8.6)) / 0.2, why: c => `your favourites average ${c.imdb.toFixed(1)} on IMDb` },
   { key: "contrarian", name: "Against-the-Grain", line: "You love what the crowd shrugged at.",
     s: c => c.gap == null ? null : 1 + (c.gap - 1.8) / 0.6, why: c => `you rate your favourites ${c.gap.toFixed(1)} points above IMDb` },
   { key: "epic", name: "Epic-Length", line: "Three hours? Pause for snacks and keep going.",
     s: c => c.tv || !c.runtime || !c.runtimeAll || c.runtime < 140 ? null : 1 + (c.runtime - c.runtimeAll - 25) / 15,
-    why: c => `your favourites average ${hm(c.runtime)}, ${Math.round(c.runtime - c.runtimeAll)} minutes longer than the rest` },
+    why: c => `your favourites average ${hm(c.runtime)}, ${Math.round(c.runtime - c.runtimeAll)} minutes longer than your average {item}` },
   { key: "short", name: "Short-and-Sweet", line: "In and out in 90 minutes, as nature intended.",
     s: c => c.tv || !c.runtime || !c.runtimeAll || c.runtime > 105 ? null : 1 + (c.runtimeAll - c.runtime - 12) / 10,
-    why: c => `your favourites average ${hm(c.runtime)}, ${Math.round(c.runtimeAll - c.runtime)} minutes shorter than the rest` },
+    why: c => `your favourites average ${hm(c.runtime)}, ${Math.round(c.runtimeAll - c.runtime)} minutes shorter than your average {item}` },
   { key: "longhaul", name: "Long-Haul", line: "Seven seasons in, you're just getting comfortable.",
     s: c => !c.tv || c.seasons == null ? null : 1 + (c.seasons - 6) / 3, why: c => `your favourites average ${c.seasons.toFixed(1)} seasons` },
   { key: "limited", name: "Limited-Series", line: "One perfect season and out.",
