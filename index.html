@@ -1027,13 +1027,24 @@ function genreSplit(both) {
     .filter(g => Math.abs(g.a - g.b) >= 0.25 && g.extra >= 0.25 && ((g.a - g.b) * usual <= 0 || Math.abs(g.a - g.b) > Math.abs(usual)))
     .sort((p, q) => q.extra - p.extra || q.n - p.n)[0] || null;
 }
-// A 1080 x 1920 image of the comparison: taste match, both personas and four tiles.
+// Up to five titles one person rated 8 or higher that the other hasn't rated. Ties go to the genres the other person
+// rates highest (averages pulled toward their overall one, so genres with few titles count less), then to the better-known title.
+function picksFor(from, to) {
+  const seen = new Set(to.map(t => t.id)), base = mean(to.map(t => t.rating)) ?? 0;
+  const likes = new Map(groupBy(to, t => t.genres).map(g => [g.name, (g.avg * g.n + base * 20) / (g.n + 20)]));
+  const fit = t => mean(t.genres.map(g => likes.get(g) ?? base)) ?? base;
+  return from.filter(t => t.rating >= 8 && !seen.has(t.id))
+    .sort((p, q) => q.rating - p.rating || fit(q) - fit(p) || (q.votes ?? 0) - (p.votes ?? 0)).slice(0, 5);
+}
+// A 1080 x 1920 image of the comparison: taste match, both personas with their picks, and four tiles.
 const cmpMe = () => (state.cmp?.me || "").trim() || "Me";
 async function drawCompareCard() {
   const { mode, kind, both, match, gap, friends } = state.cmpNow, tv = mode === "tv";
   const me = cmpMe(), friend = cmpName();
   const friendItems = friends.filter(t => tv ? t.type === "TV Series" || t.type === "Mini-series" : true);
-  const people = [[me, state.persona], [friend, makePersona(friendItems, mode, tm, id => state.tmdb.cols[id])]];
+  const myItems = modeItems(mode);
+  const people = [[me, state.persona, friend, picksFor(myItems, friendItems)],
+    [friend, makePersona(friendItems, mode, tm, id => state.tmdb.cols[id]), me, picksFor(friendItems, myItems)]];
   const W = 1080, H = 1920, X = 90, CW = W - 2 * X, INK = "#F4EEE4", GOLD = "#F2B33D";
   const DISPLAY = "Oswald, 'Bricolage Grotesque', 'Arial Narrow', sans-serif", BODY = "Inter, 'Segoe UI', sans-serif";
   try { await Promise.all(["700 120px Oswald", "600 60px Oswald", "500 40px Inter", "600 40px Inter"].map(f => document.fonts.load(f))); } catch {}
@@ -1062,19 +1073,34 @@ async function drawCompareCard() {
   // Match
   label(match == null ? `${kind.toUpperCase()} IN COMMON` : `${tv ? "TV" : "FILM"} TASTE MATCH`, X, 372, CW);
   const big = match == null ? fmtInt(both.length) : match + "%";
-  ctx.font = `700 250px ${DISPLAY}`; ctx.fillStyle = GOLD; ctx.fillText(big, X - 8, 618);
-  if (match != null) { ctx.font = `500 46px ${BODY}`; ctx.fillStyle = INK; ctx.fillText(matchWord(match), X, 696); }
+  ctx.font = `700 210px ${DISPLAY}`; ctx.fillStyle = GOLD; ctx.fillText(big, X - 7, 582);
+  if (match != null) { ctx.font = `500 46px ${BODY}`; ctx.fillStyle = INK; ctx.fillText(matchWord(match), X, 650); }
 
-  // Personas
-  people.forEach(([who, p], i) => {
-    const y = 760 + i * 282, h = 254, pal = p ? p.pal : { bg: ["#211E1A", "#2E2A25"], ink: INK, accent: GOLD };
-    ctx.save(); ctx.beginPath(); ctx.roundRect(X, y, CW, h, 26); ctx.clip();
-    const g = ctx.createLinearGradient(X, y, X + CW, y + h); g.addColorStop(0, pal.bg[0]); g.addColorStop(1, pal.bg[1]); ctx.fillStyle = g; ctx.fillRect(X, y, CW, h);
-    ctx.globalAlpha = 0.16; ctx.fillStyle = pal.accent; ctx.beginPath(); ctx.arc(X + CW - 40, y + 20, 170, 0, Math.PI * 2); ctx.fill(); ctx.globalAlpha = 1; ctx.restore();
-    ctx.font = `600 30px ${BODY}`; spaced(4); ctx.fillStyle = pal.accent; ctx.fillText(clip(ctx, who.toUpperCase(), CW - 88), X + 44, y + 64); spaced(0);
-    const n = fitLines(p ? p.name.toUpperCase() : `NOT ENOUGH ${kind.toUpperCase()} YET`, CW - 88, 2, 72, 44);
+  // One box each, side by side: persona on top, picks for the other person below.
+  const boxW = (CW - 30) / 2, boxY = 690, boxH = 632, pad = 32, inner = boxW - 2 * pad;
+  people.forEach(([who, p, other, picks], i) => {
+    const x = X + i * (boxW + 30), pal = p ? p.pal : { bg: ["#211E1A", "#2E2A25"], ink: INK, accent: GOLD };
+    ctx.save(); ctx.beginPath(); ctx.roundRect(x, boxY, boxW, boxH, 26); ctx.clip();
+    const g = ctx.createLinearGradient(x, boxY, x + boxW, boxY + boxH); g.addColorStop(0, pal.bg[0]); g.addColorStop(1, pal.bg[1]); ctx.fillStyle = g; ctx.fillRect(x, boxY, boxW, boxH);
+    ctx.globalAlpha = 0.16; ctx.fillStyle = pal.accent; ctx.beginPath(); ctx.arc(x + boxW - 20, boxY + 10, 130, 0, Math.PI * 2); ctx.fill(); ctx.globalAlpha = 1; ctx.restore();
+    ctx.font = `600 28px ${BODY}`; spaced(4); ctx.fillStyle = pal.accent; ctx.fillText(clip(ctx, firstName(who).toUpperCase(), inner), x + pad, boxY + 58); spaced(0);
+    const n = fitLines(p ? p.name.toUpperCase() : `NOT ENOUGH ${kind.toUpperCase()} YET`, inner, 3, 60, 40);
     ctx.fillStyle = pal.ink; ctx.font = `700 ${n.size}px ${DISPLAY}`;
-    n.lines.forEach((l, j) => ctx.fillText(l, X + 44, y + 64 + (n.lines.length === 1 ? 110 : 82) + j * (n.size + 6)));
+    n.lines.forEach((l, j) => ctx.fillText(l, x + pad, boxY + 70 + n.size + j * (n.size + 4)));
+    // Picks
+    const py = boxY + 336;
+    ctx.globalAlpha = 0.35; ctx.fillRect(x + pad, py - 40, inner, 2); ctx.globalAlpha = 1;
+    ctx.font = `600 25px ${BODY}`; spaced(3); ctx.fillStyle = pal.accent; ctx.fillText(clip(ctx, `PICKS FOR ${firstName(other).toUpperCase()}`, inner), x + pad, py + 4); spaced(0);
+    ctx.fillStyle = pal.ink; ctx.font = `600 31px ${BODY}`;
+    let y = py + 52, left = 5;
+    if (!picks.length) { ctx.globalAlpha = 0.85; ctx.font = `500 31px ${BODY}`; for (const l of wrapText(ctx, "Nothing new: " + (other === "Me" ? "I've" : firstName(other) + " has") + " rated every " + kind.slice(0, -1) + " " + (who === "Me" ? "I" : firstName(who)) + " gave 8 or more.", inner)) { ctx.fillText(l, x + pad, y); y += 40; } ctx.globalAlpha = 1; }
+    for (const t of picks) {
+      let lines = wrapText(ctx, t.title, inner);
+      if (lines.length > 2) lines = [lines[0], clip(ctx, lines.slice(1).join(" "), inner)];
+      if (lines.length > left) break;
+      for (const l of lines) { ctx.fillText(clip(ctx, l, inner), x + pad, y); y += 38; }
+      y += 9; left -= lines.length;
+    }
   });
 
   // Four tiles in the persona card's style. Without a genre to split on, the last one is how often the scores are identical.
