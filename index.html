@@ -496,7 +496,7 @@ function renderOverview(items) {
     for (const m of mins) { const q = groups.filter(g => g.n >= m); if (q.length) return q.sort(SORTS.high)[0]; }
     return null;
   };
-  const named = (label, g, empty) => g ? [label, esc(g.name), `${f1(g.avg)} average across ${titlesOf(g.n)}`, true] : [label, "–", empty];
+  const named = (label, g, empty) => g ? [label, g.name, `${f1(g.avg)} average across ${titlesOf(g.n)}`, true] : [label, "–", empty];
   const lookedUp = items.some(t => state.tmdb.titles[t.id]);
 
   const tiles = [];
@@ -509,7 +509,7 @@ function renderOverview(items) {
   }
   tiles.push(["Your average", f1(avg), diff == null ? "no IMDb averages in file"
     : Math.abs(diff) < 0.05 ? `level with IMDb's ${f1(crowd)}` : `${Math.abs(diff).toFixed(1)} ${diff > 0 ? "above" : "below"} IMDb's ${f1(crowd)}`]);
-  tiles.push(named("Favourite genre", favourite(t => t.genres, [Math.max(3, Math.round(n * 0.03)), 2, 1]), "no genres in file"));
+  tiles.push(named("Highest-rated genre", favourite(t => t.genres, [Math.max(3, Math.round(n * 0.03)), 2, 1]), "no genres in file"));
   const decade = groupBy(items, GROUPS.decades.keys).sort(SORTS.count)[0];
   tiles.push(decade ? ["Most-watched decade", decade.name, `${titlesOf(decade.n)} · ${f1(decade.avg)} average`, true] : ["Most-watched decade", "–", "no years in file"]);
   if (tv) {
@@ -522,8 +522,9 @@ function renderOverview(items) {
     const mins = items.reduce((s, t) => s + (t.runtime || 0), 0);
     tiles.push(["Film hours", fmtInt(mins / 60), `about ${fmtInt(mins / 60 / 24)} days of films`]);
   }
+  state.tiles = tiles;
   $("#tiles").innerHTML = tiles.map(([k, v, d, isName]) =>
-    `<div class="tile"><span class="k">${k}</span><span class="v${isName ? " name" : ""}">${v}</span><span class="d">${esc(d)}</span></div>`).join("");
+    `<div class="tile"><span class="k">${k}</span><span class="v${isName ? " name" : ""}">${esc(v)}</span><span class="d">${esc(d)}</span></div>`).join("");
 }
 
 // The titles a view's persona is based on.
@@ -802,34 +803,21 @@ async function drawCard(p, mode) {
   for (const l of wrapText(ctx, p.line, CW).slice(0, 5)) { ctx.fillText(l, X, y); y += 58; }
   ctx.globalAlpha = 1;
 
-  // Stats along the bottom, then favourites in the space between.
-  const statsTop = 1580;
-  const items = modeItems(mode), avg = mean(items.map(t => t.rating));
-  const stats = [[fmtInt(items.length), mode === "tv" ? "shows rated" : "films rated"],
-    [fmtInt(p.loved.length), p.top ? "top-rated" : "9s and 10s"], [avg.toFixed(1), "my average"]];
-  ctx.fillStyle = ink; ctx.globalAlpha = 0.35; ctx.fillRect(X, statsTop - 50, CW, 3); ctx.globalAlpha = 1;
-  stats.forEach(([v, k], i) => {
-    const sx = X + i * (CW / 3);
-    ctx.font = `700 92px ${DISPLAY}`; ctx.fillStyle = accent; ctx.fillText(v, sx, statsTop + 70);
-    ctx.font = `500 32px ${BODY}`; ctx.fillStyle = ink; ctx.fillText(k, sx, statsTop + 120);
+  // The overview tiles, two across. Ones with nothing to show (no TMDB lookup yet) are left out.
+  const nines = modeItems(mode).filter(t => t.rating >= 9).length;
+  const cells = state.tiles.filter(([, v]) => v !== "–").map(([k, v, d], i) =>
+    [k.replace(/^Your /, "My "), v, i ? d : nines ? `${fmtInt(nines)} rated 9 or 10` : ""]);
+  const gap = 40, colW = (CW - gap) / 2, rows = Math.ceil(cells.length / 2), bottom = 1750;
+  const rowH = Math.min(236, (bottom - (y + 10)) / rows), top = bottom - rows * rowH;
+  cells.forEach(([k, v, d], i) => {
+    const cx = X + (i % 2) * (colW + gap), cy = top + Math.floor(i / 2) * rowH;
+    ctx.fillStyle = ink; ctx.globalAlpha = 0.35; ctx.fillRect(cx, cy, colW, 3); ctx.globalAlpha = 0.85;
+    ctx.font = `600 27px ${BODY}`; spaced(3); ctx.fillText(clip(ctx, k.toUpperCase(), colW), cx, cy + 48); spaced(0); ctx.globalAlpha = 1;
+    let vs = 84; ctx.fillStyle = accent;
+    do { ctx.font = `700 ${vs}px ${DISPLAY}`; vs -= 2; } while (vs > 42 && ctx.measureText(v).width > colW);
+    ctx.fillText(clip(ctx, v, colW), cx, cy + 136);
+    ctx.font = `500 29px ${BODY}`; ctx.fillStyle = ink; ctx.globalAlpha = 0.9; ctx.fillText(clip(ctx, d, colW), cx, cy + 184); ctx.globalAlpha = 1;
   });
-
-  y += 50;
-  const rowH = 70, room = Math.floor((statsTop - 90 - (y + 56)) / rowH);
-  const favs = p.loved.slice(0, Math.max(0, Math.min(5, room)));
-  if (favs.length >= 2) {
-    ctx.font = `600 30px ${BODY}`; spaced(4); ctx.globalAlpha = 0.8; ctx.fillStyle = ink;
-    ctx.fillText(`MY TOP ${favs.length}`, X, y); ctx.globalAlpha = 1; spaced(0);
-    y += 30;
-    favs.forEach((t, i) => {
-      y += rowH;
-      ctx.font = `700 50px ${DISPLAY}`; ctx.fillStyle = accent; ctx.fillText(String(i + 1), X, y);
-      ctx.font = `500 34px ${BODY}`; ctx.fillStyle = ink; ctx.globalAlpha = 0.75;
-      const yr = t.year ? String(t.year) : ""; const yw = ctx.measureText(yr).width;
-      ctx.fillText(yr, X + CW - yw, y); ctx.globalAlpha = 1;
-      ctx.font = `600 42px ${BODY}`; ctx.fillText(clip(ctx, t.title, CW - 80 - yw - 30), X + 80, y);
-    });
-  }
 
   // Footer
   ctx.font = `500 30px ${BODY}`; ctx.fillStyle = ink; ctx.globalAlpha = 0.75;
