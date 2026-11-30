@@ -189,7 +189,8 @@ input[type=number] { width: 4.2em; }
 
 /* Compare */
 .cmp-tiles { margin-bottom: 28px; }
-.controls input[type=text] { width: 9em; }
+.controls input[type=text] { width: 7.5em; }
+#cmpPanel .controls [hidden] { display: none; }
 
 /* TMDB */
 .tmdb { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 20px 22px; display: grid; gap: 12px; }
@@ -268,8 +269,8 @@ footer p { margin: 0 0 6px; max-width: 80ch; }
   </section>
 
   <section class="panel" id="cmpPanel" hidden>
-    <div class="phead"><div><h2 id="cmpHead">You vs Friend</h2><p class="sub">Comparing your ratings with <span id="cmpFile"></span>. Titles are matched by IMDb ID, and the Films and TV switch applies here too.</p></div>
-      <div class="controls"><label for="cmpName">Their name <input type="text" id="cmpName" placeholder="Friend" maxlength="24" autocomplete="off"></label><button class="btn ghost" type="button" id="cmpOff">Stop comparing</button></div></div>
+    <div class="phead"><div><h2 id="cmpHead">You vs Friend</h2><p class="sub"><span id="cmpLead">Comparing your ratings with</span> <span id="cmpFile"></span>. Titles are matched by IMDb ID, and the Films and TV switch applies here too.<span id="cmpTail"></span></p></div>
+      <div class="controls"><label for="cmpMe" id="cmpMeBox">Your name <input type="text" id="cmpMe" placeholder="Me" maxlength="24" autocomplete="off"></label><label for="cmpName">Their name <input type="text" id="cmpName" placeholder="Friend" maxlength="24" autocomplete="off"></label><button class="btn" type="button" id="cmpCard">Make a comparison card</button><button class="btn" type="button" id="cmpOwn" data-own hidden>Get your own</button><button class="btn ghost" type="button" id="cmpOff">Stop comparing</button></div></div>
     <div class="tiles cmp-tiles" id="cmpTiles"></div>
     <div class="lists" id="cmpLists"></div>
   </section>
@@ -847,19 +848,23 @@ async function drawCard(p, mode) {
 }
 
 let shareBlob = null, shareUrl = null;
-async function openShare() {
+let shareKind = "persona";
+async function openShare(kind = "persona") {
   const p = state.persona; if (!p) return;
+  shareKind = kind;
+  const compare = kind === "compare";
+  $("#shareTitle").textContent = compare ? "Your comparison card" : "Your share card"; shareBlob = null;
   const dlg = $("#shareDlg"), img = $("#shareImg"), msg = $("#shareMsg");
-  msg.textContent = ""; img.removeAttribute("src"); img.alt = `${p.name}. ${p.line}`;
+  msg.textContent = ""; img.removeAttribute("src"); img.alt = compare ? `Comparison of ${cmpMe()} and ${cmpName()}${state.cmpNow.match == null ? "" : `: ${state.cmpNow.match}% taste match`}` : `${p.name}. ${p.line}`;
   dlg.showModal();
-  shareBlob = await drawCard(p, state.filter);
+  shareBlob = compare ? await drawCompareCard() : await drawCard(p, state.filter);
   if (shareUrl) URL.revokeObjectURL(shareUrl);
   shareUrl = URL.createObjectURL(shareBlob); img.src = shareUrl;
   const file = shareFile();
   $("#shareNative").hidden = !(navigator.canShare && navigator.canShare({ files: [file] }));
   $("#shareCopy").hidden = !(window.ClipboardItem && navigator.clipboard?.write);
 }
-const shareFile = () => new File([shareBlob], `reel-report-${state.filter === "tv" ? "tv" : "film"}-persona.png`, { type: "image/png" });
+const shareFile = () => new File([shareBlob], `reel-report-${state.filter === "tv" ? "tv" : "film"}-${shareKind === "compare" ? "comparison" : "persona"}.png`, { type: "image/png" });
 document.addEventListener("click", e => {
   if (e.target.id === "shareOpen") openShare();
   if (e.target.dataset?.own != null) { document.documentElement.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" }); $("#pick").focus({ preventScroll: true }); }
@@ -873,7 +878,7 @@ $("#shareDl").addEventListener("click", () => {
 });
 $("#shareNative").addEventListener("click", async () => {
   if (!shareBlob) return;
-  try { await navigator.share({ files: [shareFile()], title: state.persona.name, text: `I'm ${state.persona.name}. Find yours at ${SITE_URL}` }); }
+  try { await navigator.share({ files: [shareFile()], ...(shareKind === "compare" ? { title: "Reel Report comparison", text: `How our ${state.filter === "tv" ? "TV" : "film"} taste compares. Try yours at ${SITE_URL}` } : { title: state.persona.name, text: `I'm ${state.persona.name}. Find yours at ${SITE_URL}` }) }); }
   catch (e) { if (e.name !== "AbortError") $("#shareMsg").textContent = "Sharing didn't work here. Download the image instead."; }
 });
 $("#shareCopy").addEventListener("click", async () => {
@@ -910,7 +915,7 @@ function titleLists(lists) {
 const cmpName = () => (state.cmp?.name || "").trim() || "Friend";
 function cmpLoad(text, fileName) {
   const all = toTitles(parseCSV(text));
-  state.cmp = { all, fileName, name: state.cmp?.name || "" };
+  state.cmp = { all, fileName, name: state.cmp?.name || "", me: $("#cmpMe").value };
   $("#cmpFile").textContent = `${fileName} (${all.length.toLocaleString("en-US")} titles)`;
   renderCompare();
 }
@@ -919,7 +924,7 @@ function readCmpFile(file) {
   if (!file) return;
   const reader = new FileReader();
   reader.onload = () => {
-    try { cmpLoad(String(reader.result), file.name); $("#cmpPanel").scrollIntoView({ behavior: "smooth", block: "start" }); }
+    try { cmpLoad(String(reader.result), file.name); $("#cmpPanel").scrollIntoView({ behavior: "smooth", block: "start" }); if (needsLookup()) runTmdb(); else updateTmdbStatus(); }
     catch (e) { err.textContent = e.message; err.hidden = false; }
   };
   reader.onerror = () => { err.textContent = "The file couldn't be read. Try choosing it again."; err.hidden = false; };
@@ -956,46 +961,131 @@ function renderCompare() {
   const panel = $("#cmpPanel");
   if (!state.cmp) { panel.hidden = true; return; }
   panel.hidden = false;
-  const tv = state.filter === "tv", types = tv ? TV_TYPES : FILM_TYPES, kind = tv ? "shows" : "films";
-  const name = cmpName(), mine = visible(), theirs = state.cmp.all.filter(t => types.has(t.type));
-  const theirById = new Map(theirs.map(t => [t.id, t])), mineIds = new Set(mine.map(t => t.id));
-  const both = mine.filter(t => theirById.has(t.id)).map(t => ({ t, a: t.rating, b: theirById.get(t.id).rating }));
-  const onlyMine = mine.filter(t => !theirById.has(t.id)), onlyTheirs = theirs.filter(t => !mineIds.has(t.id));
-  $("#cmpHead").textContent = `You vs ${name}`;
+  const sample = isSample(), mode = state.filter, tv = mode === "tv", types = tv ? TV_TYPES : FILM_TYPES, kind = tv ? "shows" : "films";
+  const name = cmpName(), mine = visible(), friends = state.cmp.all.filter(t => types.has(t.type));
+  const friendById = new Map(friends.map(t => [t.id, t])), mineIds = new Set(mine.map(t => t.id));
+  const both = mine.filter(t => friendById.has(t.id)).map(t => ({ t, a: t.rating, b: friendById.get(t.id).rating }));
+  const onlyMine = mine.filter(t => !friendById.has(t.id)), onlyFriends = friends.filter(t => !mineIds.has(t.id));
+  // Over the example ratings the first person is "the sample", not the visitor.
+  const w = sample
+    ? { me: "sample", both: `${kind} both have rated`, none: `No ${kind} in common`, my: "the sample's", rate: "the sample rates", than: "the sample", same: "about the same",
+        more: "Sample liked more", loved: "Both loved", disliked: "Both disliked", from: "from both", only: "Only in the sample", score: "the sample's score", notMine: "that aren't in the sample.", tipA: "", tipB: "" }
+    : { me: "you", both: `${kind} you've both rated`, none: `You have no ${kind} in common`, my: "your", rate: "you rate", than: "you", same: "you rate about the same",
+        more: "You liked more", loved: "You both loved", disliked: "You both disliked", from: "from both of you", only: "Only you've rated", score: "your score", notMine: "that aren't in your file.", tipA: " Worth recommending to them.", tipB: " Worth adding to your list." };
+  const cap = s => s[0].toUpperCase() + s.slice(1);
+  $("#cmpHead").textContent = `${sample ? "Sample" : "You"} vs ${name}`;
+  $("#cmpLead").textContent = sample ? "Comparing the sample ratings with" : "Comparing your ratings with";
+  $("#cmpTail").textContent = sample ? " Load your own file to compare it with yours." : "";
+  $("#cmpMeBox").hidden = sample; $("#cmpOwn").hidden = !sample; $("#cmpCard").hidden = sample || !both.length;
 
   const pct = (x, n) => n ? Math.round(x / n * 100) + "%" : "–";
   const match = tasteMatch(both);
   const gap = both.length ? Math.round(mean(both.map(x => x.a - x.b)) * 10) / 10 : null;
+  state.cmpNow = { mode, kind, both, match, gap, friends };
   const tiles = [
     ["Taste match", match == null ? "–" : match + "%",
-      match != null ? `${matchWord(match)}, from ${fmtInt(both.length)} ${kind} you've both rated`
-      : !both.length ? `You have no ${kind} in common` : both.length < 10 ? `Needs at least 10 ${kind} in common` : "One of you gave them all the same score"],
-    ["Rated by both", fmtInt(both.length), theirs.length ? `${pct(both.length, mine.length)} of your ${kind}, ${pct(both.length, theirs.length)} of ${name}'s` : `${name}'s file has no ${kind}`],
+      match != null ? `${matchWord(match)}, from ${fmtInt(both.length)} ${w.both}`
+      : !both.length ? w.none : both.length < 10 ? `Needs at least 10 ${kind} in common` : "One of you gave them all the same score"],
+    ["Rated by both", fmtInt(both.length), friends.length ? `${pct(both.length, mine.length)} of ${w.my} ${kind}, ${pct(both.length, friends.length)} of ${name}'s` : `${name}'s file has no ${kind}`],
     ["Average gap", gap == null ? "–" : (gap > 0 ? "+" : gap < 0 ? "−" : "±") + Math.abs(gap).toFixed(1),
-      gap == null ? "Nothing to compare yet" : gap > 0 ? `you rate higher than ${name}` : gap < 0 ? `${name} rates higher than you` : "you rate about the same"]
+      gap == null ? "Nothing to compare yet" : gap > 0 ? `${w.rate} higher than ${name}` : gap < 0 ? `${name} rates higher than ${w.than}` : w.same]
   ];
   $("#cmpTiles").innerHTML = tiles.map(([k, v, d]) => `<div class="tile"><span class="k">${esc(k)}</span><span class="v">${esc(v)}</span><span class="d">${esc(d)}</span></div>`).join("");
 
-  const pair = x => `you <b>${x.a}</b> · ${esc(name)} <b>${x.b}</b> ${gapChip(x.a - x.b)}`;
+  const pair = x => `${w.me} <b>${x.a}</b> · ${esc(name)} <b>${x.b}</b> ${gapChip(x.a - x.b)}`;
   const crowd = (p, q) => (q.t.imdb ?? 0) - (p.t.imdb ?? 0);
   const desc = (a, b) => b.rating - a.rating || (b.imdb ?? 0) - (a.imdb ?? 0);
   const solo = (who, t) => `${who} <b>${t.rating}</b> · IMDb ${t.imdb == null ? "–" : t.imdb.toFixed(1)}`;
   const top = (list, sort) => [...list].sort(sort).slice(0, 10);
   const lists = [
-    ["You liked more", `${kind[0].toUpperCase() + kind.slice(1)} you've both rated, where your score beats ${name}'s by the most.`,
+    [w.more, `${cap(w.both)}, where ${w.score} beats ${name}'s by the most.`,
       top(both.filter(x => x.a > x.b), (p, q) => (q.a - q.b) - (p.a - p.b) || crowd(p, q)).map(x => cmpRow(x.t, pair(x)))],
-    [`${name} liked more`, `${kind[0].toUpperCase() + kind.slice(1)} you've both rated, where ${name}'s score beats yours by the most.`,
+    [`${name} liked more`, `${cap(w.both)}, where ${name}'s score beats ${sample ? "the sample's" : "yours"} by the most.`,
       top(both.filter(x => x.b > x.a), (p, q) => (q.b - q.a) - (p.b - p.a) || crowd(p, q)).map(x => cmpRow(x.t, pair(x)))],
-    ["You both loved", "8 or higher from both of you, best combined score first.",
+    [w.loved, `8 or higher ${w.from}, best combined score first.`,
       top(both.filter(x => x.a >= 8 && x.b >= 8), (p, q) => (q.a + q.b) - (p.a + p.b) || crowd(p, q)).map(x => cmpRow(x.t, pair(x)))],
-    ["You both disliked", "6 or lower from both of you, worst combined score first.",
+    [w.disliked, `6 or lower ${w.from}, worst combined score first.`,
       top(both.filter(x => x.a <= 6 && x.b <= 6), (p, q) => (p.a + p.b) - (q.a + q.b) || crowd(q, p)).map(x => cmpRow(x.t, pair(x)))],
-    ["Only you've rated", `Your highest-rated ${kind} that aren't in ${name}'s file. Worth recommending to them.`,
-      top(onlyMine, desc).map(t => cmpRow(t, solo("you", t)))],
-    [`Only ${name} has rated`, `${name}'s highest-rated ${kind} that aren't in your file. Worth adding to your list.`,
-      top(onlyTheirs, desc).map(t => cmpRow(t, solo(esc(name), t)))]
+    [w.only, `${sample ? "The sample's" : "Your"} highest-rated ${kind} that aren't in ${name}'s file.${w.tipA}`,
+      top(onlyMine, desc).map(t => cmpRow(t, solo(w.me, t)))],
+    [`Only ${name} has rated`, `${name}'s highest-rated ${kind} ${w.notMine}${w.tipB}`,
+      top(onlyFriends, desc).map(t => cmpRow(t, solo(esc(name), t)))]
   ];
   $("#cmpLists").innerHTML = lists.map(([h, s, r]) => cmpList(h, s, r)).join("");
+}
+
+// A 1080 x 1920 image of the comparison: taste match, both personas, the biggest disagreement and three numbers.
+const cmpMe = () => (state.cmp?.me || "").trim() || "Me";
+async function drawCompareCard() {
+  const { mode, kind, both, match, gap, friends } = state.cmpNow, tv = mode === "tv";
+  const me = cmpMe(), friend = cmpName();
+  const friendItems = friends.filter(t => tv ? t.type === "TV Series" || t.type === "Mini-series" : true);
+  const people = [[me, state.persona], [friend, makePersona(friendItems, mode, tm, id => state.tmdb.cols[id])]];
+  const W = 1080, H = 1920, X = 90, CW = W - 2 * X, INK = "#F4EEE4", GOLD = "#F2B33D";
+  const DISPLAY = "Oswald, 'Bricolage Grotesque', 'Arial Narrow', sans-serif", BODY = "Inter, 'Segoe UI', sans-serif";
+  try { await Promise.all(["700 120px Oswald", "600 60px Oswald", "500 40px Inter", "600 40px Inter"].map(f => document.fonts.load(f))); } catch {}
+  const cv = document.createElement("canvas"); cv.width = W; cv.height = H;
+  const ctx = cv.getContext("2d");
+  const spaced = px => { if ("letterSpacing" in ctx) ctx.letterSpacing = px + "px"; };
+  const label = (s, x, y, max) => { ctx.font = `600 30px ${BODY}`; spaced(4); ctx.fillStyle = INK; ctx.globalAlpha = 0.8; ctx.fillText(clip(ctx, s, max), x, y); ctx.globalAlpha = 1; spaced(0); };
+  const firstName = s => s.split(" ")[0];
+  // The largest size at which the text fits in the given lines.
+  const fitLines = (s, max, maxLines, from, to) => {
+    let size = from, lines;
+    for (;; size -= 2) { ctx.font = `700 ${size}px ${DISPLAY}`; lines = wrapText(ctx, s, max); if (size <= to || (lines.length <= maxLines && lines.every(l => ctx.measureText(l).width <= max))) break; }
+    return { size, lines: lines.slice(0, maxLines).map((l, i) => clip(ctx, i === maxLines - 1 && lines.length > maxLines ? lines.slice(i).join(" ") : l, max)) };
+  };
+
+  ctx.fillStyle = "#0D0C0B"; ctx.fillRect(0, 0, W, H);
+  const glow = ctx.createRadialGradient(140, 0, 0, 140, 0, 1200);
+  glow.addColorStop(0, "rgba(242,179,61,.24)"); glow.addColorStop(1, "rgba(242,179,61,0)"); ctx.fillStyle = glow; ctx.fillRect(0, 0, W, H);
+
+  ctx.font = `700 44px ${DISPLAY}`; spaced(1); ctx.fillStyle = GOLD; ctx.fillText("REEL REPORT", X, 150); spaced(0);
+  const full = `${me} & ${friend}`.toUpperCase();
+  ctx.font = `700 40px ${DISPLAY}`;
+  const names = fitLines(ctx.measureText(full).width <= CW ? full : `${firstName(me)} & ${firstName(friend)}`.toUpperCase(), CW, 1, 92, 40);
+  ctx.fillStyle = INK; ctx.fillText(names.lines[0], X, 282);
+
+  // Match
+  label(match == null ? `${kind.toUpperCase()} IN COMMON` : `${tv ? "TV" : "FILM"} TASTE MATCH`, X, 372, CW);
+  const big = match == null ? fmtInt(both.length) : match + "%";
+  ctx.font = `700 250px ${DISPLAY}`; ctx.fillStyle = GOLD; ctx.fillText(big, X - 8, 618);
+  if (match != null) { ctx.font = `500 46px ${BODY}`; ctx.fillStyle = INK; ctx.fillText(matchWord(match), X, 696); }
+
+  // Personas
+  people.forEach(([who, p], i) => {
+    const y = 760 + i * 282, h = 254, pal = p ? p.pal : { bg: ["#211E1A", "#2E2A25"], ink: INK, accent: GOLD };
+    ctx.save(); ctx.beginPath(); ctx.roundRect(X, y, CW, h, 26); ctx.clip();
+    const g = ctx.createLinearGradient(X, y, X + CW, y + h); g.addColorStop(0, pal.bg[0]); g.addColorStop(1, pal.bg[1]); ctx.fillStyle = g; ctx.fillRect(X, y, CW, h);
+    ctx.globalAlpha = 0.16; ctx.fillStyle = pal.accent; ctx.beginPath(); ctx.arc(X + CW - 40, y + 20, 170, 0, Math.PI * 2); ctx.fill(); ctx.globalAlpha = 1; ctx.restore();
+    ctx.font = `600 30px ${BODY}`; spaced(4); ctx.fillStyle = pal.accent; ctx.fillText(clip(ctx, who.toUpperCase(), CW - 88), X + 44, y + 64); spaced(0);
+    const n = fitLines(p ? p.name.toUpperCase() : `NOT ENOUGH ${kind.toUpperCase()} YET`, CW - 88, 2, 72, 44);
+    ctx.fillStyle = pal.ink; ctx.font = `700 ${n.size}px ${DISPLAY}`;
+    n.lines.forEach((l, j) => ctx.fillText(l, X + 44, y + 64 + (n.lines.length === 1 ? 110 : 82) + j * (n.size + 6)));
+  });
+
+  // Four tiles in the persona card's style. A title is named as the biggest gap only when no other title ties with it.
+  const widest = Math.max(...both.map(x => Math.abs(x.a - x.b))), apart = both.filter(x => Math.abs(x.a - x.b) === widest);
+  const unit = n => `${fmtInt(n)} ${n === 1 ? kind.slice(0, -1) : kind}`, nines = both.filter(x => x.a >= 9 && x.b >= 9).length;
+  const cells = [
+    ["IN COMMON", unit(both.length), friends.length ? `${Math.round(both.length / friends.length * 100)}% of ${firstName(friend)}'s list` : ""],
+    ["BOTH RATED 9 OR 10", unit(nines), nines ? "our shared favourites" : "no shared favourites yet"],
+    ["HIGHER RATER", gap === 0 ? "Tied" : firstName(gap > 0 ? me : friend), gap === 0 ? "the same average" : `by ${Math.abs(gap).toFixed(1)} on average`],
+    ["BIGGEST GAP", widest ? `${widest} point${widest === 1 ? "" : "s"}` : "None",
+      !widest ? "the same score on everything" : apart.length > 1 ? `on ${unit(apart.length)}` : apart[0].t.title, widest && apart.length === 1 ? ` (${apart[0].a} vs ${apart[0].b})` : ""]
+  ];
+  const gapX = 40, colW = (CW - gapX) / 2, rowH = 214;
+  cells.forEach(([k, v, d, tail = ""], i) => {
+    const cx = X + (i % 2) * (colW + gapX), cy = 1352 + Math.floor(i / 2) * rowH;
+    ctx.fillStyle = INK; ctx.globalAlpha = 0.35; ctx.fillRect(cx, cy, colW, 3); ctx.globalAlpha = 0.85;
+    ctx.font = `600 27px ${BODY}`; spaced(3); ctx.fillText(clip(ctx, k, colW), cx, cy + 46); spaced(0); ctx.globalAlpha = 1;
+    let vs = 80; ctx.fillStyle = GOLD;
+    do { ctx.font = `700 ${vs}px ${DISPLAY}`; vs -= 2; } while (vs > 42 && ctx.measureText(v).width > colW);
+    ctx.fillText(clip(ctx, v, colW), cx, cy + 128);
+    ctx.font = `500 29px ${BODY}`; ctx.fillStyle = INK; ctx.globalAlpha = 0.9; ctx.fillText(clip(ctx, d, colW - ctx.measureText(tail).width) + tail, cx, cy + 174); ctx.globalAlpha = 1;
+  });
+  ctx.font = `500 30px ${BODY}`; ctx.fillStyle = INK; ctx.globalAlpha = 0.75; ctx.fillText("Compare yours at m-arp.github.io/reel-report", X, H - 90); ctx.globalAlpha = 1;
+  return new Promise(r => cv.toBlob(r, "image/png"));
 }
 
 /* ---------- Render all ---------- */
@@ -1066,6 +1156,8 @@ $("#useExample").addEventListener("click", () => { $("#fileErr").hidden = true; 
 $("#pickCmp").addEventListener("click", () => $("#file2").click());
 $("#file2").addEventListener("change", e => { readCmpFile(e.target.files[0]); e.target.value = ""; });
 $("#cmpName").addEventListener("input", e => { if (state.cmp) { state.cmp.name = e.target.value; renderCompare(); } });
+$("#cmpMe").addEventListener("input", e => { if (state.cmp) state.cmp.me = e.target.value; });
+$("#cmpCard").addEventListener("click", () => openShare("compare"));
 $("#cmpOff").addEventListener("click", () => { state.cmp = null; $("#cmpName").value = ""; renderCompare(); });
 const dz = $("#drop");
 ["dragenter", "dragover"].forEach(ev => document.addEventListener(ev, e => { e.preventDefault(); dz.classList.add("over"); }));
@@ -1091,7 +1183,7 @@ document.addEventListener("click", e => {
 const PROXY = "https://reel-report-tmdb.reelreport.workers.dev";
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 class TmdbError extends Error { constructor(msg, fatal) { super(msg); this.fatal = fatal; } }
-let tmdbRunning = false;
+let tmdbRunning = false, tmdbAgain = false;
 
 async function proxyGet(path) {
   for (let attempt = 0; attempt < 4; attempt++) {
@@ -1124,7 +1216,10 @@ function saveTmdb() { store.set("rr.tmdb.titles.v3", state.tmdb.titles); store.s
 const needsLookup = () => lookupable().some(t => !state.tmdb.titles[t.id]);
 function setProgress(frac) { const p = $("#tmdbProg"); p.hidden = frac == null; if (frac != null) p.firstElementChild.style.width = (frac * 100).toFixed(1) + "%"; }
 function setStatus(msg, isErr) { const s = $("#tmdbStatus"); s.textContent = msg; s.classList.toggle("err", !!isErr); }
-function lookupable() { return state.all.filter(t => !["Episode", "Video Game", "Podcast"].includes(t.type)); }
+function lookupable() {
+  const seen = new Set();
+  return [...state.all, ...(state.cmp?.all || [])].filter(t => !seen.has(t.id) && seen.add(t.id)).filter(t => !["Episode", "Video Game", "Podcast"].includes(t.type));
+}
 function updateTmdbStatus() {
   if (tmdbRunning) return;
   const all = lookupable(), have = all.filter(t => state.tmdb.titles[t.id]).length;
@@ -1132,7 +1227,8 @@ function updateTmdbStatus() {
 }
 
 async function runTmdb() {
-  if (tmdbRunning) return;
+  if (tmdbRunning) { tmdbAgain = true; return; }
+  tmdbAgain = false;
   const todo = lookupable().filter(t => !state.tmdb.titles[t.id]);
   tmdbRunning = true; $("#tmdbGo").disabled = true;
   for (const k of shownGroups()) if (GROUPS[k].tmdb) renderGroup(k, visible());
@@ -1158,6 +1254,7 @@ async function runTmdb() {
     saveTmdb(); tmdbRunning = false; setProgress(null); setStatus(e.message, true);
   } finally {
     tmdbRunning = false; $("#tmdbGo").disabled = false; buildColNames(); render();
+    if (tmdbAgain && needsLookup()) runTmdb();
   }
 }
 // Collection names from per-title lookups, used until the collection itself has been fetched.
