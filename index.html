@@ -70,6 +70,14 @@ h1, h2, h3 { font-family: var(--font-display); text-wrap: balance; margin: 0; le
 .dz.over { border-color: var(--accent); background: var(--accent-soft); }
 .dz h2 { font-size: 1.25rem; }
 .dz p { margin: 0; color: var(--muted); }
+.dz .err { color: var(--down); }
+.dzs { display: grid; gap: 14px; align-content: start; }
+.dz2 { padding: 14px 22px; grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+.dz2 h3 { font-size: 1rem; }
+.dz2 p { font-size: 14px; }
+.dz2 .err { grid-column: 1 / -1; }
+#cmpPanel.over { outline: 2px dashed var(--accent); outline-offset: 6px; border-radius: 4px; }
+@media (max-width: 520px) { .dz2 { grid-template-columns: minmax(0, 1fr); justify-items: start; } }
 .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
 .btn { font: 600 14px/1 var(--font-body); padding: 11px 16px; border-radius: 9px; border: 1px solid transparent; cursor: pointer; background: var(--accent); color: var(--on-accent); }
 .btn:hover { filter: brightness(1.07); }
@@ -189,6 +197,7 @@ input[type=number] { width: 4.2em; }
 
 /* Compare */
 .cmp-tiles { margin-bottom: 28px; }
+@media (max-width: 640px) { .cmp-tiles .tile:first-child { grid-column: 1 / -1; } }
 .controls input[type=text] { width: 7.5em; }
 #cmpPanel .controls [hidden] { display: none; }
 
@@ -219,17 +228,23 @@ footer p { margin: 0 0 6px; max-width: 80ch; }
       <p>Statistics and patterns from your IMDb ratings.</p>
     </div>
     <div class="intake-grid">
+      <div class="dzs">
       <div class="dz" id="drop">
         <h2>Drop your ratings file here</h2>
         <p>Use the <span class="mono">.csv</span> file IMDb gives you when you export your ratings. It's read in this browser tab and never uploaded.</p>
         <div class="row">
           <button class="btn" id="pick" type="button">Choose file</button>
-          <button class="btn ghost" id="useExample" type="button">Show example data</button>
-          <button class="btn ghost" id="pickCmp" type="button">Compare with a friend's file</button>
+          <button class="btn ghost" id="useExample" type="button">Show sample ratings</button>
           <input type="file" id="file" accept=".csv,text/csv" hidden>
-          <input type="file" id="file2" accept=".csv,text/csv" hidden>
         </div>
         <p class="err" id="fileErr" hidden></p>
+      </div>
+      <div class="dz dz2" id="dropCmp">
+        <div><h3>Compare with a friend</h3><p>Drop their ratings file here.</p></div>
+        <button class="btn ghost" id="pickCmp" type="button">Choose their file</button>
+        <input type="file" id="file2" accept=".csv,text/csv" hidden>
+        <p class="err" id="cmpErr" hidden></p>
+      </div>
       </div>
       <div class="howto">
         <h3>Getting your ratings file from IMDb</h3>
@@ -246,7 +261,7 @@ footer p { margin: 0 0 6px; max-width: 80ch; }
 
 <div class="bar">
   <div class="wrap">
-    <div class="source"><span class="pill example" id="srcPill">Example</span><span id="srcText">You're looking at sample ratings</span><button class="btn" type="button" id="getOwn" data-own>Get your own</button></div>
+    <div class="source"><span class="pill example" id="srcPill">Sample</span><span id="srcText">You're looking at sample ratings</span><button class="btn" type="button" id="getOwn" data-own>Get your own</button></div>
     <div class="barend">
     <div class="seg" role="group" aria-label="Show films or TV">
       <button type="button" data-f="films" aria-pressed="true">Films<span class="cnt" id="cnt-films"></span></button>
@@ -277,8 +292,8 @@ footer p { margin: 0 0 6px; max-width: 80ch; }
 
   <div id="slot-top"></div>
 
-  <section class="panel">
-    <div class="tmdb" id="tmdbBox">
+  <section class="panel" id="tmdbPanel" hidden>
+    <div class="tmdb">
       <h2 id="tmdbHead">Actors, franchises and studios</h2>
       <p>IMDb's export doesn't include cast, studio or network details, so Reel Report looks each title up on <a href="https://www.themoviedb.org/" target="_blank" rel="noopener">TMDB</a>, a free movie database. This starts by itself when you load your file. Only the IMDb title IDs are sent; your ratings stay in your browser.</p>
       <div class="row">
@@ -523,8 +538,8 @@ function renderOverview(items) {
 
   const tiles = [];
   if (tv) {
-    const eps = count("Episode");
-    tiles.push(["Shows rated", fmtInt(count("TV Series") + count("Mini-series")), `${count("Mini-series")} mini-series${eps ? ` · ${fmtInt(eps)} episodes` : ""}`]);
+    const eps = count("Episode"), specials = count("TV Special");
+    tiles.push(["Shows rated", fmtInt(count("TV Series") + count("Mini-series")), `${count("Mini-series")} mini-series${eps ? ` · ${fmtInt(eps)} episodes` : ""}${specials ? ` · ${fmtInt(specials)} special${specials === 1 ? "" : "s"}` : ""}`]);
   } else {
     const other = n - count("Movie");
     tiles.push(["Films rated", fmtInt(n), other ? `${fmtInt(count("Movie"))} features · ${fmtInt(other)} TV films, shorts and videos` : "all feature films"]);
@@ -759,7 +774,7 @@ function renderPersona() {
   if (!p) { el.hidden = true; el.innerHTML = ""; return; }
   el.hidden = false;
   for (const [k, v] of [["--p1", p.pal.bg[0]], ["--p2", p.pal.bg[1]], ["--pink", p.pal.ink], ["--pacc", p.pal.accent]]) el.style.setProperty(k, v);
-  el.innerHTML = `<span class="pk">${isSample() ? "Example" : "Your"} ${mode === "tv" ? "TV" : "film"} persona</span>
+  el.innerHTML = `<span class="pk">${isSample() ? "Sample" : "Your"} ${mode === "tv" ? "TV" : "film"} persona</span>
     <h2>${esc(p.name)}</h2><p class="pl">${esc(p.line)}</p>
     ${p.why.length ? `<p class="pw">${esc(theirs(p.why.join("; ")).replace(/^./, s => s.toUpperCase()))}.</p>` : ""}
     ${isSample() ? `<button class="btn" type="button" data-own>Get your own persona</button>` : `<button class="btn" type="button" id="shareOpen">Make a share card</button>`}`;
@@ -920,7 +935,7 @@ function cmpLoad(text, fileName) {
   renderCompare();
 }
 function readCmpFile(file) {
-  const err = $("#fileErr"); err.hidden = true;
+  const err = $("#cmpErr"); err.hidden = true;
   if (!file) return;
   const reader = new FileReader();
   reader.onload = () => {
@@ -1155,7 +1170,7 @@ function load(text, source, fileName) {
   state.all = titles; state.source = source; state.fileName = fileName || "";
   const pill = $("#srcPill");
   if (source === "example") {
-    pill.textContent = "Example"; pill.className = "pill example";
+    pill.textContent = "Sample"; pill.className = "pill example";
     $("#srcText").textContent = "You're looking at sample ratings";
   } else {
     pill.textContent = "Your ratings"; pill.className = "pill";
@@ -1164,8 +1179,9 @@ function load(text, source, fileName) {
   $("#getOwn").hidden = !isSample();
   $("#likesSub").textContent = (isSample() ? "Favourites, least favourites, and where these ratings part ways with the IMDb crowd." : "Your favourites, your least favourites, and where you part ways with the IMDb crowd.") + " Crowd comparisons only use titles with at least 1,000 votes.";
   const nFilms = titles.filter(t => FILM_TYPES.has(t.type)).length, nTv = titles.filter(t => TV_TYPES.has(t.type)).length;
+  const nShows = titles.filter(t => t.type === "TV Series" || t.type === "Mini-series").length || nTv;
   for (const [mode, k] of [["films", nFilms], ["tv", nTv]]) {
-    $("#cnt-" + mode).textContent = k.toLocaleString("en-US");
+    $("#cnt-" + mode).textContent = (mode === "tv" ? nShows : k).toLocaleString("en-US");
     document.querySelector(`.seg button[data-f="${mode}"]`).disabled = !k;
   }
   // Stay on the current view unless the new file has nothing for it.
@@ -1197,11 +1213,17 @@ $("#file2").addEventListener("change", e => { readCmpFile(e.target.files[0]); e.
 $("#cmpName").addEventListener("input", e => { if (state.cmp) { state.cmp.name = e.target.value; renderCompare(); } });
 $("#cmpMe").addEventListener("input", e => { if (state.cmp) state.cmp.me = e.target.value; });
 $("#cmpCard").addEventListener("click", () => openShare("compare"));
-$("#cmpOff").addEventListener("click", () => { state.cmp = null; $("#cmpName").value = ""; renderCompare(); });
-const dz = $("#drop");
-["dragenter", "dragover"].forEach(ev => document.addEventListener(ev, e => { e.preventDefault(); dz.classList.add("over"); }));
-["dragleave", "drop"].forEach(ev => document.addEventListener(ev, e => { e.preventDefault(); if (ev === "drop" || !e.relatedTarget) dz.classList.remove("over"); }));
-document.addEventListener("drop", e => readFile(e.dataTransfer?.files?.[0]));
+$("#cmpOff").addEventListener("click", () => { state.cmp = null; $("#cmpName").value = ""; renderCompare(); updateTmdbStatus(); });
+// Files can be dropped anywhere: on the friend box or the comparison it's a friend's file, elsewhere it's yours.
+const friendZone = e => e.target?.closest?.("#dropCmp, #cmpPanel");
+const markDrop = zone => ["#drop", "#dropCmp", "#cmpPanel"].forEach(s => $(s).classList.toggle("over", $(s) === zone));
+["dragenter", "dragover"].forEach(ev => document.addEventListener(ev, e => { e.preventDefault(); markDrop(friendZone(e) || $("#drop")); }));
+document.addEventListener("dragleave", e => { e.preventDefault(); if (!e.relatedTarget) markDrop(null); });
+document.addEventListener("drop", e => {
+  e.preventDefault(); markDrop(null);
+  const f = e.dataTransfer?.files?.[0];
+  if (friendZone(e)) readCmpFile(f); else readFile(f);
+});
 
 /* ---------- Filter and section controls ---------- */
 document.querySelectorAll(".seg button").forEach(b => b.addEventListener("click", () => { if (b.dataset.f !== state.filter) setMode(b.dataset.f); }));
@@ -1259,7 +1281,9 @@ function lookupable() {
   const seen = new Set();
   return [...state.all, ...(state.cmp?.all || [])].filter(t => !seen.has(t.id) && seen.add(t.id)).filter(t => !["Episode", "Video Game", "Podcast"].includes(t.type));
 }
+const showTmdbBox = () => { $("#tmdbPanel").hidden = !tmdbRunning && !needsLookup(); };
 function updateTmdbStatus() {
+  showTmdbBox();
   if (tmdbRunning) return;
   const all = lookupable(), have = all.filter(t => state.tmdb.titles[t.id]).length;
   setStatus(have ? `TMDB details saved for ${have} of ${all.length} titles.${have < all.length ? " Look up again to fill in the rest." : ""}` : "");
@@ -1269,7 +1293,7 @@ async function runTmdb() {
   if (tmdbRunning) { tmdbAgain = true; return; }
   tmdbAgain = false;
   const todo = lookupable().filter(t => !state.tmdb.titles[t.id]);
-  tmdbRunning = true; $("#tmdbGo").disabled = true;
+  tmdbRunning = true; $("#tmdbGo").disabled = true; showTmdbBox();
   for (const k of shownGroups()) if (GROUPS[k].tmdb) renderGroup(k, visible());
   try {
     if (todo.length) {
@@ -1292,7 +1316,7 @@ async function runTmdb() {
   } catch (e) {
     saveTmdb(); tmdbRunning = false; setProgress(null); setStatus(e.message, true);
   } finally {
-    tmdbRunning = false; $("#tmdbGo").disabled = false; buildColNames(); render();
+    tmdbRunning = false; $("#tmdbGo").disabled = false; buildColNames(); render(); showTmdbBox();
     if (tmdbAgain && needsLookup()) runTmdb();
   }
 }
