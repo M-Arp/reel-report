@@ -200,9 +200,6 @@ input[type=number] { width: 4.2em; }
 .frame i { display: block; width: min(24px, 62%); border-radius: 4px 4px 0 0; background: color-mix(in srgb, var(--accent) 48%, var(--bg)); }
 .frame.top i { background: var(--accent); } .frame.top .c { color: var(--ink); font-weight: 600; }
 .frame .s { display: block; border-top: 1px solid var(--line); margin-top: 0; padding-top: 3px; font: 600 14px/1.3 var(--font-display); color: var(--ink); }
-.frame:hover i, .frame:focus-visible i { filter: brightness(1.2); }
-.tip { position: absolute; z-index: 3; pointer-events: none; transform: translate(-50%, 0); top: 22px; background: var(--ink); color: var(--bg); border-radius: 7px; padding: 5px 10px; font-size: 12.5px; line-height: 1.3; white-space: nowrap; }
-.tip b { display: block; font-size: 13.5px; } .tip[hidden] { display: none; }
 @media (max-width: 760px) { .rates { grid-template-columns: minmax(0, 1fr); } .rates .say { padding-bottom: 12px; } }
 
 /* Title lists */
@@ -940,20 +937,9 @@ function renderRates(items) {
     : modes.length > 3 ? `${whose} scores are spread out` : `${whose} most common scores are ${modes.slice(0, -1).join(", ")} and ${modes.at(-1)}`;
   $("#rates").hidden = false;
   $("#rates").innerHTML = `<div class="say"><h2>${isSample() ? "How they rate" : "How you rate"}</h2><p class="lead">${lead}</p><p class="fact">${sum(9, 10) ? pct(sum(9, 10)) : "None"} are 9s and 10s; ${sum(1, 4) ? pct(sum(1, 4)) : "none"} are 4 or lower</p></div>
-    <figure class="strip" aria-label="${kind} at each score from 1 to 10"><div class="frames">${counts.map((c, i) =>
-      `<div class="frame${modes.includes(i + 1) && modes.length <= 3 ? " top" : ""}" tabindex="0" role="img" aria-label="Score ${i + 1}: ${what(c)}, ${pct(c)}" data-s="${i + 1}" data-v="${what(c)}" data-p="${pct(c)}"><div class="stem"><span class="c">${fmtInt(c)}</span><i style="height:${c ? Math.max(2, Math.round(c / max * 64)) : 0}px"></i></div><span class="s">${i + 1}</span></div>`).join("")}</div><div class="tip" hidden><b></b><span></span></div></figure>`;
+    <figure class="strip" role="img" aria-label="${counts.map((c, i) => `${what(c)} scored ${i + 1}`).join(", ")}"><div class="frames">${counts.map((c, i) =>
+      `<div class="frame${modes.includes(i + 1) && modes.length <= 3 ? " top" : ""}"><div class="stem"><span class="c">${fmtInt(c)}</span><i style="height:${c ? Math.max(2, Math.round(c / max * 64)) : 0}px"></i></div><span class="s">${i + 1}</span></div>`).join("")}</div></figure>`;
 }
-// Each frame shows its share on hover, focus or tap.
-function rateTip(fr) {
-  const tip = $("#rates .tip"); if (!tip) return;
-  tip.hidden = !fr; if (!fr) return;
-  tip.firstElementChild.textContent = fr.dataset.v; tip.lastElementChild.textContent = `scored ${fr.dataset.s}, ${fr.dataset.p}`;
-  // Beside the frame, so its own bar and count stay visible.
-  const strip = tip.parentElement, half = tip.offsetWidth / 2, right = fr.offsetLeft + fr.offsetWidth + half + 4;
-  tip.style.left = (right + half <= strip.clientWidth ? right : fr.offsetLeft - half - 4) + "px";
-}
-for (const ev of ["pointerover", "focusin", "click"]) $("#rates").addEventListener(ev, e => rateTip(e.target.closest(".frame")));
-for (const ev of ["pointerleave", "focusout"]) $("#rates").addEventListener(ev, () => rateTip(null));
 
 /* ---------- Likes and dislikes ---------- */
 function renderLists(items) {
