@@ -180,6 +180,8 @@ input[type=number] { width: 4.2em; }
 .scores { font: 13px var(--font-mono); font-variant-numeric: tabular-nums; color: var(--muted); white-space: nowrap; }
 .scores b { color: var(--ink); font-weight: 500; }
 .more { margin-top: 12px; }
+.mmore { display: none; }
+@media (max-width: 760px) { .cut { display: none !important; } .mmore { display: inline-flex; } .mmore ~ .more { display: none; } }
 .empty { padding: 18px; border: 1px dashed var(--line); border-radius: var(--radius); color: var(--muted); }
 
 /* Charts */
@@ -507,6 +509,12 @@ function sectionShell(key) {
   $("#sec-" + key).innerHTML = `<div class="phead"><div><h2>${g.title}</h2><p class="sub">${theirs(g.sub)}</p></div>${controls}</div><div id="list-${key}"></div>`;
 }
 
+// Phones see the first 5 rows of each list; each tap of the button shows 5 more.
+const PHONE = "(max-width: 760px)", PHONE_ROWS = 5;
+const isPhone = () => matchMedia(PHONE).matches;
+const cutAt = i => i >= PHONE_ROWS ? " cut" : "";
+const moreBtn = n => n > PHONE_ROWS ? `<button class="btn ghost more mmore" type="button" data-step>Show ${Math.min(PHONE_ROWS, n - PHONE_ROWS)} more</button>` : "";
+
 function titleLine(t) {
   return `<li><span class="t"><a href="${esc(t.url)}" target="_blank" rel="noopener">${esc(t.title)}</a><span class="y">${t.year ?? ""}</span></span>
     <span class="scores">${isSample() ? "rated" : "you"} <b>${t.rating}</b> · IMDb ${t.imdb == null ? "–" : t.imdb.toFixed(1)}</span></li>`;
@@ -527,19 +535,19 @@ function renderGroup(key, items) {
   if (!g.fixed) groups = groups.filter(x => x.n >= ui.min);
   groups.sort(g.fixed || SORTS[ui.sort]);
   if (!groups.length) { el.innerHTML = `<div class="empty">${g.fixed ? "Your file has no data for this." : "Nothing matches. Try a lower minimum."}</div>`; return; }
-  const limit = g.fixed || ui.all ? groups.length : 12;
-  const rows = groups.slice(0, limit).map(x => {
+  const top = isPhone() ? 10 : 12, limit = g.fixed || ui.all ? groups.length : top;
+  const rows = groups.slice(0, limit).map((x, i) => {
     const list = [...x.items].sort((a, b) => b.rating - a.rating || (b.imdb ?? 0) - (a.imdb ?? 0));
     const shown = list.slice(0, 40).map(titleLine).join("");
     const extra = list.length > 40 ? `<li class="muted">and ${list.length - 40} more</li>` : "";
-    return `<details class="grow"><summary><span class="gname">${esc(g.name ? g.name(x) : x.name)}</span>
+    return `<details class="grow${ui.all ? "" : cutAt(i)}"><summary><span class="gname">${esc(g.name ? g.name(x) : x.name)}</span>
       <span class="n">${g.count ? g.count(x) : x.n}</span>
       <span class="meter" title="${theirs("Your average rating")}"><i style="--w:${(x.avg * 10).toFixed(1)}%"></i><b>${f1(x.avg)}</b></span>
       <span class="chip-cell">${chip(x.diff)}</span></summary><ul class="gtitles">${shown}${extra}</ul></details>`;
   }).join("");
-  const more = !g.fixed && groups.length > 12
-    ? `<button class="btn ghost more" type="button" data-more="${key}">${ui.all ? "Show top 12" : `Show all ${groups.length}`}</button>` : "";
-  el.innerHTML = `<div class="ghead"><span>${g.label}</span><span>${g.countHead || "Titles"}</span><span>${isSample() ? "Average" : "Your avg"}</span><span>vs IMDb</span></div>${rows}${more}`;
+  const more = !g.fixed && groups.length > top
+    ? `<button class="btn ghost more" type="button" data-more="${key}">${ui.all ? `Show top ${top}` : `Show all ${groups.length}`}</button>` : "";
+  el.innerHTML = `<div class="ghead"><span>${g.label}</span><span>${g.countHead || "Titles"}</span><span>${isSample() ? "Average" : "Your avg"}</span><span>vs IMDb</span></div>${rows}${ui.all ? "" : moreBtn(Math.min(limit, groups.length))}${more}`;
 }
 
 /* ---------- Overview ---------- */
@@ -965,9 +973,9 @@ function renderLists(items) {
   $("#lists").innerHTML = titleLists(lists);
 }
 function titleLists(lists) {
-  return lists.map(([h, sub, list]) => `<div><h3>${h}</h3><p class="sub">${sub}</p>${list.length ? `<ol class="tlist">${list.map(t =>
-    `<li><span><a class="t" href="${esc(t.url)}" target="_blank" rel="noopener">${esc(t.title)}</a><span class="meta">${[t.year, (t.genres || []).slice(0, 3).join(", ") || t.type].filter(Boolean).map(esc).join(" · ")}</span></span>
-      <span class="scores">${isSample() ? "rated" : "you"} <b>${t.rating}</b> · IMDb ${t.imdb == null ? "–" : t.imdb.toFixed(1)} ${t.imdb == null ? "" : chip(t.rating - t.imdb)}</span></li>`).join("")}</ol>` : `<div class="empty">None in this selection.</div>`}</div>`).join("");
+  return lists.map(([h, sub, list]) => `<div><h3>${h}</h3><p class="sub">${sub}</p>${list.length ? `<ol class="tlist">${list.map((t, i) =>
+    `<li class="${cutAt(i).trim()}"><span><a class="t" href="${esc(t.url)}" target="_blank" rel="noopener">${esc(t.title)}</a><span class="meta">${[t.year, (t.genres || []).slice(0, 3).join(", ") || t.type].filter(Boolean).map(esc).join(" · ")}</span></span>
+      <span class="scores">${isSample() ? "rated" : "you"} <b>${t.rating}</b> · IMDb ${t.imdb == null ? "–" : t.imdb.toFixed(1)} ${t.imdb == null ? "" : chip(t.rating - t.imdb)}</span></li>`).join("")}</ol>${moreBtn(list.length)}` : `<div class="empty">None in this selection.</div>`}</div>`).join("");
 }
 
 /* ---------- Compare with another file ---------- */
@@ -996,7 +1004,7 @@ function cmpRow(t, score) {
       <span class="scores">${score}</span></li>`;
 }
 function cmpList(h, sub, rows) {
-  return `<div><h3>${esc(h)}</h3><p class="sub">${esc(sub)}</p>${rows.length ? `<ol class="tlist">${rows.join("")}</ol>` : `<div class="empty">None in this selection.</div>`}</div>`;
+  return `<div><h3>${esc(h)}</h3><p class="sub">${esc(sub)}</p>${rows.length ? `<ol class="tlist">${rows.map((r, i) => i >= PHONE_ROWS ? r.replace("<li>", '<li class="cut">') : r).join("")}</ol>${moreBtn(rows.length)}` : `<div class="empty">None in this selection.</div>`}</div>`;
 }
 // Whether two people put the titles they've both rated in the same order: Spearman's rank correlation as a
 // percentage (anything below zero shows as 0%). Needs 10 shared titles, and some spread in both sets of scores.
@@ -1280,6 +1288,15 @@ document.addEventListener("change", e => {
   if (e.target.dataset.k === "min") ui.touched = true, ui.min = Math.max(1, Math.min(50, parseInt(e.target.value, 10) || 1));
   renderGroup(g, visible());
 });
+document.addEventListener("click", e => {
+  const b = e.target.closest?.("[data-step]"); if (!b) return;
+  const next = [...b.parentElement.querySelectorAll(".cut")].slice(0, PHONE_ROWS * 2);
+  next.slice(0, PHONE_ROWS).forEach(x => x.classList.remove("cut"));
+  const left = b.parentElement.querySelectorAll(".cut").length;
+  if (left) b.textContent = `Show ${Math.min(PHONE_ROWS, left)} more`;
+  else { b.remove(); next[0]?.querySelector("a, summary")?.focus({ preventScroll: true }); }
+});
+matchMedia(PHONE).addEventListener("change", () => { if (state.all?.length) render(); });
 document.addEventListener("click", e => {
   const k = e.target.dataset?.more; if (!k) return;
   state.ui[k].all = !state.ui[k].all; renderGroup(k, visible());
